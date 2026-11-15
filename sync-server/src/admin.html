@@ -1,0 +1,947 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Excalidraw 同步服务 · 管理台</title>
+    <style>
+      :root {
+        --bg: #f6f7f9;
+        --panel: #ffffff;
+        --ink: #1b1f24;
+        --muted: #667085;
+        --line: #e4e7ec;
+        --accent: #4a5cf5;
+        --danger: #d92d20;
+        --ok: #12805c;
+        --warn: #b54708;
+        --radius: 10px;
+        --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #14161a;
+          --panel: #1c1f25;
+          --ink: #e6e8ec;
+          --muted: #939aa7;
+          --line: #2b3038;
+          --accent: #7b8cff;
+          --danger: #ff6b5e;
+          --ok: #4ec9a0;
+          --warn: #f5a623;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI",
+          "Microsoft YaHei", Roboto, Helvetica, Arial, sans-serif;
+      }
+      button {
+        font: inherit;
+        cursor: pointer;
+        border: 1px solid var(--line);
+        background: var(--panel);
+        color: var(--ink);
+        padding: 6px 12px;
+        border-radius: 8px;
+      }
+      button:hover {
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+      button.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #fff;
+      }
+      button.primary:hover {
+        filter: brightness(1.06);
+        color: #fff;
+      }
+      button.danger {
+        color: var(--danger);
+      }
+      button.danger:hover {
+        border-color: var(--danger);
+        background: color-mix(in srgb, var(--danger) 8%, transparent);
+      }
+      button.link {
+        border: none;
+        background: none;
+        padding: 0 4px;
+        color: var(--accent);
+        text-decoration: underline;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      input[type="password"],
+      input[type="text"],
+      input[type="search"] {
+        font: inherit;
+        color: var(--ink);
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 7px 10px;
+        min-width: 0;
+      }
+      input:focus {
+        outline: 2px solid color-mix(in srgb, var(--accent) 40%, transparent);
+        outline-offset: 1px;
+      }
+      header {
+        position: sticky;
+        top: 0;
+        z-index: 5;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        align-items: center;
+        padding: 14px 20px;
+        background: var(--panel);
+        border-bottom: 1px solid var(--line);
+      }
+      h1 {
+        font-size: 15px;
+        margin: 0;
+        letter-spacing: 0.2px;
+      }
+      h1 small {
+        color: var(--muted);
+        font-weight: 400;
+        margin-left: 8px;
+      }
+      .spacer {
+        flex: 1;
+      }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+        padding: 3px 9px;
+        border-radius: 999px;
+        border: 1px solid var(--line);
+        color: var(--muted);
+        white-space: nowrap;
+      }
+      .pill b {
+        color: var(--ink);
+        font-weight: 600;
+      }
+      .pill.ok {
+        color: var(--ok);
+        border-color: color-mix(in srgb, var(--ok) 40%, transparent);
+      }
+      .pill.warn {
+        color: var(--warn);
+        border-color: color-mix(in srgb, var(--warn) 40%, transparent);
+      }
+      nav {
+        display: flex;
+        gap: 4px;
+        padding: 12px 20px 0;
+      }
+      nav button {
+        border: none;
+        background: none;
+        border-radius: 8px 8px 0 0;
+        padding: 8px 14px;
+        color: var(--muted);
+        border-bottom: 2px solid transparent;
+      }
+      nav button[aria-selected="true"] {
+        color: var(--accent);
+        border-bottom-color: var(--accent);
+        font-weight: 600;
+      }
+      main {
+        padding: 16px 20px 48px;
+      }
+      .card {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        padding: 16px;
+        margin-bottom: 16px;
+      }
+      .cards {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+        gap: 12px;
+        margin-bottom: 16px;
+      }
+      .stat {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        padding: 14px 16px;
+      }
+      .stat .k {
+        color: var(--muted);
+        font-size: 12px;
+        margin-bottom: 6px;
+      }
+      .stat .v {
+        font-size: 22px;
+        font-weight: 650;
+        font-variant-numeric: tabular-nums;
+      }
+      .stat .s {
+        color: var(--muted);
+        font-size: 12px;
+        margin-top: 2px;
+      }
+      .toolbar {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        margin-bottom: 12px;
+        flex-wrap: wrap;
+      }
+      .tablewrap {
+        overflow-x: auto;
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        background: var(--panel);
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+      }
+      th,
+      td {
+        text-align: left;
+        padding: 9px 12px;
+        border-bottom: 1px solid var(--line);
+        vertical-align: middle;
+        white-space: nowrap;
+      }
+      th {
+        color: var(--muted);
+        font-weight: 600;
+        font-size: 12px;
+        background: color-mix(in srgb, var(--ink) 3%, transparent);
+      }
+      tbody tr:last-child td {
+        border-bottom: none;
+      }
+      tbody tr:hover {
+        background: color-mix(in srgb, var(--accent) 4%, transparent);
+      }
+      td.num {
+        font-variant-numeric: tabular-nums;
+        text-align: right;
+      }
+      td.mono,
+      .mono {
+        font-family: var(--mono);
+        font-size: 12px;
+        color: var(--muted);
+      }
+      td.actions {
+        display: flex;
+        gap: 6px;
+        flex-wrap: nowrap;
+      }
+      td.actions button {
+        padding: 4px 9px;
+        font-size: 12px;
+      }
+      .empty {
+        padding: 28px;
+        text-align: center;
+        color: var(--muted);
+      }
+      #login {
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+      }
+      #login .card {
+        width: min(400px, 100%);
+        margin: 0;
+        padding: 24px;
+      }
+      #login h2 {
+        margin: 0 0 4px;
+        font-size: 17px;
+      }
+      #login p {
+        color: var(--muted);
+        margin: 0 0 18px;
+        font-size: 13px;
+      }
+      #login form {
+        display: grid;
+        gap: 10px;
+      }
+      .error {
+        color: var(--danger);
+        font-size: 13px;
+        min-height: 18px;
+      }
+      .hint {
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .row {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        justify-content: space-between;
+        padding: 10px 0;
+        border-bottom: 1px dashed var(--line);
+      }
+      .row:last-child {
+        border-bottom: none;
+      }
+      .row .label {
+        font-weight: 600;
+      }
+      .row .desc {
+        color: var(--muted);
+        font-size: 12px;
+        margin-top: 2px;
+      }
+      [hidden] {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <section id="login" hidden>
+      <div class="card">
+        <h2>管理台登录</h2>
+        <p>输入服务端 <code>SYNC_ADMIN_TOKEN</code> 环境变量的值。</p>
+        <form id="loginForm">
+          <input
+            type="password"
+            id="token"
+            name="token"
+            placeholder="管理员令牌"
+            autocomplete="current-password"
+            required
+          />
+          <button class="primary" type="submit">登录</button>
+          <div class="error" id="loginError"></div>
+        </form>
+      </div>
+    </section>
+
+    <div id="app" hidden>
+      <header>
+        <h1>Excalidraw 同步服务<small>管理台</small></h1>
+        <span class="spacer"></span>
+        <span class="pill" id="pillEnc"></span>
+        <span class="pill" id="pillReg"></span>
+        <span class="pill" id="pillDb"></span>
+        <button id="logout" type="button">退出</button>
+      </header>
+
+      <nav>
+        <button type="button" data-tab="overview" aria-selected="true">
+          概览
+        </button>
+        <button type="button" data-tab="users" aria-selected="false">
+          用户
+        </button>
+        <button type="button" data-tab="docs" aria-selected="false">
+          文档
+        </button>
+        <button type="button" data-tab="settings" aria-selected="false">
+          设置
+        </button>
+      </nav>
+
+      <main>
+        <section id="tab-overview">
+          <div class="cards" id="stats"></div>
+          <div class="card">
+            <div class="toolbar">
+              <strong>最近活动的文档</strong>
+              <span class="spacer"></span>
+              <button type="button" id="refreshOverview">刷新</button>
+            </div>
+            <div class="tablewrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>名称</th>
+                    <th>所有者</th>
+                    <th>更新时间</th>
+                  </tr>
+                </thead>
+                <tbody id="recentDocs"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section id="tab-users" hidden>
+          <div class="toolbar">
+            <input type="search" id="userQuery" placeholder="按邮箱搜索" />
+            <button type="button" id="userSearch">搜索</button>
+            <span class="spacer"></span>
+            <span class="hint" id="userCount"></span>
+          </div>
+          <div class="tablewrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>邮箱</th>
+                  <th>注册时间</th>
+                  <th>文档</th>
+                  <th>存储</th>
+                  <th>会话</th>
+                  <th>最后登录</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="userRows"></tbody>
+            </table>
+          </div>
+          <div class="toolbar" style="margin-top: 12px">
+            <span class="spacer"></span>
+            <button type="button" id="userPrev">上一页</button>
+            <span class="hint" id="userPage"></span>
+            <button type="button" id="userNext">下一页</button>
+          </div>
+        </section>
+
+        <section id="tab-docs" hidden>
+          <div class="toolbar">
+            <input
+              type="search"
+              id="docQuery"
+              placeholder="按名称或所有者搜索"
+            />
+            <button type="button" id="docSearch">搜索</button>
+            <span class="spacer"></span>
+            <span class="hint" id="docCount"></span>
+          </div>
+          <div class="tablewrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>名称</th>
+                  <th>所有者</th>
+                  <th>版本</th>
+                  <th>元素</th>
+                  <th>图片</th>
+                  <th>更新时间</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="docRows"></tbody>
+            </table>
+          </div>
+          <div class="toolbar" style="margin-top: 12px">
+            <span class="spacer"></span>
+            <button type="button" id="docPrev">上一页</button>
+            <span class="hint" id="docPage"></span>
+            <button type="button" id="docNext">下一页</button>
+          </div>
+        </section>
+
+        <section id="tab-settings" hidden>
+          <div class="card">
+            <div class="row">
+              <div>
+                <div class="label">开放注册</div>
+                <div class="desc">
+                  关闭后 <code>/api/auth/register</code> 返回
+                  403，已有账号不受影响。
+                </div>
+              </div>
+              <div>
+                <button type="button" id="toggleReg"></button>
+              </div>
+            </div>
+            <div class="row">
+              <div>
+                <div class="label">数据备份</div>
+                <div class="desc">
+                  生成一份 SQLite 一致性快照（<code>VACUUM INTO</code>）并下载。
+                </div>
+              </div>
+              <button type="button" id="backup">下载备份</button>
+            </div>
+            <div class="row">
+              <div>
+                <div class="label">静态加密</div>
+                <div class="desc">
+                  由 <code>SYNC_MASTER_KEY</code> 决定，只能改环境变量后重启。
+                </div>
+              </div>
+              <span class="pill" id="encState"></span>
+            </div>
+            <div class="row">
+              <div>
+                <div class="label">数据目录</div>
+                <div class="desc mono" id="dataDir"></div>
+              </div>
+              <span class="hint" id="maxRevs"></span>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script>
+      "use strict";
+
+      const state = {
+        users: { q: "", page: 1 },
+        docs: { q: "", page: 1 },
+        overview: null,
+      };
+
+      const $ = (id) => document.getElementById(id);
+
+      const api = async (path, init) => {
+        const response = await fetch(path, {
+          credentials: "same-origin",
+          headers:
+            init && init.body ? { "content-type": "application/json" } : {},
+          ...init,
+        });
+        const text = await response.text();
+        let payload = {};
+        try {
+          payload = text ? JSON.parse(text) : {};
+        } catch {
+          payload = {};
+        }
+        if (!response.ok) {
+          const message =
+            (payload.error && payload.error.message) ||
+            "HTTP " + response.status;
+          throw new Error(message);
+        }
+        return payload;
+      };
+
+      const fmtBytes = (bytes) => {
+        if (!bytes) return "0 B";
+        const units = ["B", "KB", "MB", "GB", "TB"];
+        let value = bytes;
+        let unit = 0;
+        while (value >= 1024 && unit < units.length - 1) {
+          value /= 1024;
+          unit += 1;
+        }
+        return (unit === 0 ? value : value.toFixed(1)) + " " + units[unit];
+      };
+
+      const fmtTime = (ms) => {
+        if (!ms) return "—";
+        const date = new Date(Number(ms));
+        const pad = (n) => String(n).padStart(2, "0");
+        return (
+          date.getFullYear() +
+          "-" +
+          pad(date.getMonth() + 1) +
+          "-" +
+          pad(date.getDate()) +
+          " " +
+          pad(date.getHours()) +
+          ":" +
+          pad(date.getMinutes())
+        );
+      };
+
+      const cell = (text, className) => {
+        const td = document.createElement("td");
+        if (className) td.className = className;
+        td.textContent = text == null ? "—" : String(text);
+        return td;
+      };
+
+      const button = (label, onClick, className) => {
+        const el = document.createElement("button");
+        el.type = "button";
+        el.textContent = label;
+        if (className) el.className = className;
+        el.addEventListener("click", onClick);
+        return el;
+      };
+
+      const setRows = (tbody, rows, columns, emptyText) => {
+        tbody.replaceChildren();
+        if (!rows.length) {
+          const tr = document.createElement("tr");
+          const td = cell(emptyText, "empty");
+          td.colSpan = columns;
+          tr.append(td);
+          tbody.append(tr);
+          return;
+        }
+        for (const row of rows) {
+          tbody.append(row);
+        }
+      };
+
+      // ---------------------------------------------------------------- shell
+      const show = (view) => {
+        $("login").hidden = view !== "login";
+        $("app").hidden = view !== "app";
+      };
+
+      const tab = (name) => {
+        for (const btn of document.querySelectorAll("nav button")) {
+          btn.setAttribute("aria-selected", String(btn.dataset.tab === name));
+        }
+        for (const name2 of ["overview", "users", "docs", "settings"]) {
+          $("tab-" + name2).hidden = name2 !== name;
+        }
+        if (name === "overview") loadOverview();
+        if (name === "users") loadUsers();
+        if (name === "docs") loadDocs();
+        if (name === "settings") loadSettings();
+      };
+
+      // ------------------------------------------------------------- overview
+      const loadOverview = async () => {
+        const data = await api("/api/admin/overview");
+        state.overview = data;
+
+        $("pillEnc").className = "pill " + (data.atRest ? "ok" : "warn");
+        $("pillEnc").textContent = data.atRest ? "静态加密 开" : "静态加密 关";
+        $("pillReg").className = "pill " + (data.registration ? "ok" : "warn");
+        $("pillReg").textContent = data.registration
+          ? "注册 开放"
+          : "注册 关闭";
+        $("pillDb").innerHTML = "";
+        $("pillDb").append(
+          "数据库 ",
+          Object.assign(document.createElement("b"), {
+            textContent: fmtBytes(data.bytes.database),
+          }),
+        );
+
+        const stats = [
+          ["用户", data.users, ""],
+          ["文档", data.docs, ""],
+          ["元素", data.elements, "未删除"],
+          ["图片", data.files, fmtBytes(data.bytes.files)],
+          ["活跃会话", data.sessions, ""],
+          ["版本快照", "", fmtBytes(data.bytes.snapshots)],
+        ];
+        const container = $("stats");
+        container.replaceChildren();
+        for (const [key, value, sub] of stats) {
+          const card = document.createElement("div");
+          card.className = "stat";
+          const k = document.createElement("div");
+          k.className = "k";
+          k.textContent = key;
+          const v = document.createElement("div");
+          v.className = "v";
+          v.textContent = value === "" ? "—" : String(value);
+          card.append(k, v);
+          if (sub) {
+            const s = document.createElement("div");
+            s.className = "s";
+            s.textContent = sub;
+            card.append(s);
+          }
+          container.append(card);
+        }
+
+        const rows = data.recentDocs.map((doc) => {
+          const tr = document.createElement("tr");
+          tr.append(
+            cell(doc.name),
+            cell(doc.owner),
+            cell(fmtTime(doc.updatedAt)),
+          );
+          return tr;
+        });
+        setRows($("recentDocs"), rows, 3, "还没有文档");
+      };
+
+      // ---------------------------------------------------------------- users
+      const loadUsers = async () => {
+        const params = new URLSearchParams({
+          q: state.users.q,
+          page: String(state.users.page),
+          size: "25",
+        });
+        const data = await api("/api/admin/users?" + params);
+        $("userCount").textContent = "共 " + data.total + " 个用户";
+        $("userPage").textContent =
+          data.page + " / " + Math.max(1, Math.ceil(data.total / data.size));
+        $("userPrev").disabled = data.page <= 1;
+        $("userNext").disabled = data.page * data.size >= data.total;
+
+        const rows = data.items.map((user) => {
+          const tr = document.createElement("tr");
+          tr.append(
+            cell(user.email),
+            cell(fmtTime(user.createdAt)),
+            cell(user.docs, "num"),
+            cell(fmtBytes(user.bytes), "num"),
+            cell(user.sessions, "num"),
+            cell(fmtTime(user.lastSeen)),
+          );
+          const actions = document.createElement("td");
+          actions.className = "actions";
+          actions.append(
+            button("重置密码", async () => {
+              if (
+                !confirm(
+                  "为 " +
+                    user.email +
+                    " 生成新密码？该账号所有登录会立即失效。",
+                )
+              )
+                return;
+              try {
+                const result = await api(
+                  "/api/admin/users/" +
+                    encodeURIComponent(user.id) +
+                    "/reset-password",
+                  {
+                    method: "POST",
+                  },
+                );
+                prompt("新密码（只显示这一次，请立即转交）：", result.password);
+                loadUsers();
+              } catch (error) {
+                alert(error.message);
+              }
+            }),
+            button("强制下线", async () => {
+              if (!confirm("踢掉 " + user.email + " 的全部会话？")) return;
+              await api(
+                "/api/admin/users/" + encodeURIComponent(user.id) + "/logout",
+                { method: "POST" },
+              );
+              loadUsers();
+            }),
+            button(
+              "删除",
+              async () => {
+                if (
+                  !confirm(
+                    "彻底删除 " +
+                      user.email +
+                      " 及其 " +
+                      user.docs +
+                      " 个文档？不可恢复。",
+                  )
+                )
+                  return;
+                await api("/api/admin/users/" + encodeURIComponent(user.id), {
+                  method: "DELETE",
+                });
+                loadUsers();
+              },
+              "danger",
+            ),
+          );
+          tr.append(actions);
+          return tr;
+        });
+        setRows($("userRows"), rows, 7, "没有匹配的用户");
+      };
+
+      // ----------------------------------------------------------------- docs
+      const ensureOverview = async () => {
+        if (!state.overview) state.overview = await api("/api/admin/overview");
+        return state.overview;
+      };
+
+      const loadDocs = async () => {
+        const withLinks = (await ensureOverview()).appUrl;
+        const params = new URLSearchParams({
+          q: state.docs.q,
+          page: String(state.docs.page),
+          size: "25",
+        });
+        const data = await api("/api/admin/docs?" + params);
+        $("docCount").textContent = "共 " + data.total + " 个文档";
+        $("docPage").textContent =
+          data.page + " / " + Math.max(1, Math.ceil(data.total / data.size));
+        $("docPrev").disabled = data.page <= 1;
+        $("docNext").disabled = data.page * data.size >= data.total;
+
+        const rows = data.items.map((doc) => {
+          const tr = document.createElement("tr");
+          tr.append(
+            cell(doc.name),
+            cell(doc.owner),
+            cell(doc.rev, "num"),
+            cell(doc.elements, "num"),
+            cell(fmtBytes(doc.bytes), "num"),
+            cell(fmtTime(doc.updatedAt)),
+          );
+          const actions = document.createElement("td");
+          actions.className = "actions";
+          if (withLinks) {
+            actions.append(
+              button("打开", () => {
+                const base = withLinks.replace(/\/+$/, "");
+                window.open(
+                  base + "/?doc=" + encodeURIComponent(doc.id),
+                  "_blank",
+                  "noopener",
+                );
+              }),
+            );
+          }
+          actions.append(
+            button(
+              "删除",
+              async () => {
+                if (
+                  !confirm("删除文档《" + doc.name + "》及其历史？不可恢复。")
+                )
+                  return;
+                await api("/api/admin/docs/" + encodeURIComponent(doc.id), {
+                  method: "DELETE",
+                });
+                loadDocs();
+              },
+              "danger",
+            ),
+          );
+          tr.append(actions);
+          return tr;
+        });
+        setRows($("docRows"), rows, 7, "没有匹配的文档");
+      };
+
+      // ------------------------------------------------------------- settings
+      const loadSettings = async () => {
+        const data = await api("/api/admin/overview");
+        const toggle = $("toggleReg");
+        toggle.textContent = data.registration ? "关闭注册" : "开放注册";
+        toggle.className = data.registration ? "danger" : "primary";
+        toggle.onclick = async () => {
+          toggle.disabled = true;
+          try {
+            await api("/api/admin/settings", {
+              method: "POST",
+              body: JSON.stringify({ allowRegistration: !data.registration }),
+            });
+            await loadSettings();
+          } finally {
+            toggle.disabled = false;
+          }
+        };
+        $("encState").textContent = data.atRest ? "已开启" : "未开启";
+        $("encState").className = "pill " + (data.atRest ? "ok" : "warn");
+        $("dataDir").textContent = data.dataDir;
+        $("maxRevs").textContent = "每文档保留 " + data.maxRevs + " 份快照";
+      };
+
+      // ----------------------------------------------------------------- boot
+      const boot = async () => {
+        try {
+          const session = await api("/api/admin/session");
+          if (!session.enabled) {
+            $("login").hidden = false;
+            $("loginError").textContent =
+              "服务端未设置 SYNC_ADMIN_TOKEN，管理台已禁用。设置后重启即可使用。";
+            $("token").disabled = true;
+            document.querySelector("#loginForm button").disabled = true;
+            return;
+          }
+          if (session.authenticated) {
+            show("app");
+            tab("overview");
+          } else {
+            show("login");
+            $("token").focus();
+          }
+        } catch (error) {
+          show("login");
+          $("loginError").textContent = error.message;
+        }
+      };
+
+      $("loginForm").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        $("loginError").textContent = "";
+        const submit = event.submitter;
+        if (submit) submit.disabled = true;
+        try {
+          await api("/api/admin/login", {
+            method: "POST",
+            body: JSON.stringify({ token: $("token").value }),
+          });
+          $("token").value = "";
+          show("app");
+          tab("overview");
+        } catch (error) {
+          $("loginError").textContent = error.message;
+        } finally {
+          if (submit) submit.disabled = false;
+        }
+      });
+
+      $("logout").addEventListener("click", async () => {
+        await api("/api/admin/logout", { method: "POST" });
+        location.reload();
+      });
+
+      $("refreshOverview").addEventListener("click", loadOverview);
+
+      $("userSearch").addEventListener("click", () => {
+        state.users.q = $("userQuery").value.trim();
+        state.users.page = 1;
+        loadUsers();
+      });
+      $("userQuery").addEventListener("keydown", (event) => {
+        if (event.key === "Enter") $("userSearch").click();
+      });
+      $("userPrev").addEventListener("click", () => {
+        state.users.page = Math.max(1, state.users.page - 1);
+        loadUsers();
+      });
+      $("userNext").addEventListener("click", () => {
+        state.users.page += 1;
+        loadUsers();
+      });
+
+      $("docSearch").addEventListener("click", () => {
+        state.docs.q = $("docQuery").value.trim();
+        state.docs.page = 1;
+        loadDocs();
+      });
+      $("docQuery").addEventListener("keydown", (event) => {
+        if (event.key === "Enter") $("docSearch").click();
+      });
+      $("docPrev").addEventListener("click", () => {
+        state.docs.page = Math.max(1, state.docs.page - 1);
+        loadDocs();
+      });
+      $("docNext").addEventListener("click", () => {
+        state.docs.page += 1;
+        loadDocs();
+      });
+
+      $("backup").addEventListener("click", () => {
+        window.location.href = "/api/admin/backup";
+      });
+
+      for (const btn of document.querySelectorAll("nav button")) {
+        btn.addEventListener("click", () => tab(btn.dataset.tab));
+      }
+
+      boot();
+    </script>
+  </body>
+</html>
