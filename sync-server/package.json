@@ -1,0 +1,15 @@
+{
+  "name": "excalidraw-sync-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Account-based sync backend for the Excalidraw OSS app (multi-device, multi-document).",
+  "type": "module",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "start": "node src/server.mjs",
+    "dev": "node --watch src/server.mjs",
+    "test": "node test/api.test.mjs"
+  }
+}
