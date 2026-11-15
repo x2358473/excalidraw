@@ -32,9 +32,11 @@ interface ImportMetaEnv {
   // Enable PWA in dev server
   VITE_APP_ENABLE_PWA: string;
 
-  VITE_APP_PLUS_LP: string;
+  // Base URL of the optional account-sync backend (empty = same origin, /api)
+  VITE_APP_SYNC_URL: string;
 
-  VITE_APP_PLUS_APP: string;
+  // Dev-server proxy target for /api when VITE_APP_SYNC_URL is empty
+  VITE_APP_SYNC_PROXY: string;
 
   VITE_APP_GIT_SHA: string;
 
