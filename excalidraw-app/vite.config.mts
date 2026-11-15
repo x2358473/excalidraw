@@ -148,6 +148,21 @@ export default defineConfig(({ mode }) => {
       port: Number(envVars.VITE_APP_PORT || 3000),
       // open the browser
       open: true,
+      // build artifacts are not source: watching them makes vite-plugin-checker
+      // hand `build/assets/*.js` to ESLint, which then crashes with ENOENT the
+      // moment `yarn build:app` rewrites outDir while the dev server is running.
+      watch: {
+        ignored: ["**/build/**", "**/dist/**", "**/coverage/**"],
+      },
+      // account sync backend (see sync-server/). Proxying keeps the app and the
+      // API on the same origin in dev, so the session cookie is a first-party
+      // cookie and no CORS configuration is needed.
+      proxy: {
+        "/api": {
+          target: envVars.VITE_APP_SYNC_PROXY || "http://127.0.0.1:3002",
+          changeOrigin: false,
+        },
+      },
     },
     // We need to specify the envDir since now there are no
     //more located in parallel with the vite.config.ts file but in parent dir

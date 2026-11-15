@@ -82,6 +82,18 @@ export default defineConfig({
     setupFiles: ["./setupTests.ts"],
     globals: true,
     environment: "jsdom",
+    // `sync-server` ships its own zero-dependency `node --test`-free scripts run
+    // with plain `node test/*.test.mjs` — keep vitest's default excludes (this
+    // replaces them) and skip that directory so `yarn test:app` only runs the
+    // editor suite.
+    exclude: [
+      "**/node_modules/**",
+      "**/dist/**",
+      "**/cypress/**",
+      "**/.{idea,git,cache,output,temp}/**",
+      "**/{karma,rollup,webpack,vite,vitest,jest,ava,babel,nyc,cypress,tsup,build,eslint,prettier}.config.*",
+      "sync-server/**",
+    ],
     // don't list skipped tests in the failure tree — keeps output readable
     hideSkippedTests: true,
     coverage: {

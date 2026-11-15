@@ -1,3 +1,7 @@
+# 构建上下文白名单（沿用上游规则：先全排除，再逐项放行）
+# 这份清单同时服务两个镜像：
+#   1. 根目录 Dockerfile        —— 上游的 nginx 静态镜像（只用 yarn/前端部分）
+#   2. sync-server/Dockerfile   —— 一体镜像：web + API + 管理台（无反代，需从仓库根构建）
 *
 !.env.development
 !.env.production
@@ -11,6 +15,11 @@
 !scripts/
 !tsconfig.json
 !yarn.lock
+!sync-server/
+
+# sync-server 的产物和本地数据都在容器里重建，不要进构建上下文
+sync-server/admin/dist
+sync-server/data
 
 # keep (sub)sub directories at the end to exclude from explicit included
 # e.g. ./packages/excalidraw/{dist,node_modules}
