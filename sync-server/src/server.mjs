@@ -7,6 +7,7 @@ import * as auth from "./auth.mjs";
 import { bootstrapAdmin, createAdminHandler } from "./admin.mjs";
 import { config } from "./config.mjs";
 import { db, now, tx } from "./db.mjs";
+import * as invites from "./invites.mjs";
 import { incomingWins, toRecord } from "./merge.mjs";
 import { openJSON, sealJSON } from "./seal.mjs";
 import * as store from "./store.mjs";
@@ -394,14 +395,48 @@ const handleAuth = async (req, res, parts) => {
     if (password.length < 8) {
       throw new HttpError(400, "weak_password", "password must be 8+ chars");
     }
+    // One message for unknown / used up / expired / revoked: whoever holds a dud
+    // code does not need to know which kind of dud it is.
+    const invite = invites.findUsable(body.invite);
+    if (!invite) {
+      throw new HttpError(
+        400,
+        "invalid_invite",
+        "a valid invite code is required",
+      );
+    }
     const exists = db.prepare("SELECT id FROM users WHERE email = ?").get(email);
     if (exists) {
       throw new HttpError(409, "email_taken", "email already registered");
     }
     const id = auth.newId();
-    db.prepare(
-      "INSERT INTO users (id, email, pwd, created_at) VALUES (?, ?, ?, ?)",
-    ).run(id, email, await auth.hashPassword(password), now());
+    // hash before the transaction: the tx body must stay synchronous, and a
+    // code should not be spent on an account that never lands
+    const pwd = await auth.hashPassword(password);
+    tx(() => {
+      if (!invites.consume(invite.code, email)) {
+        // someone else took the last use between findUsable() and here
+        throw new HttpError(
+          400,
+          "invalid_invite",
+          "a valid invite code is required",
+        );
+      }
+      db.prepare(
+        "INSERT INTO users (id, email, pwd, created_at) VALUES (?, ?, ?, ?)",
+      ).run(id, email, pwd, now());
+      db.prepare(
+        `INSERT INTO audit_log (at, actor, action, target, detail, ip)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      ).run(
+        now(),
+        email,
+        "user.register",
+        email,
+        JSON.stringify({ invite: invites.formatCode(invite.code) }),
+        auth.clientIp(req),
+      );
+    });
     const token = auth.createSession(id, req.headers["user-agent"]);
     res.setHeader("Set-Cookie", auth.sessionCookie(token));
     sendJSON(req, res, 201, { user: { id, email } });

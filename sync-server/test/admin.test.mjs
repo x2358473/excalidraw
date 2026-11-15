@@ -7,6 +7,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import { seedInvite, TEST_INVITE } from "./invite-fixture.mjs";
+
 const PORT = 3198;
 const ORIGIN = `http://127.0.0.1:${PORT}`;
 const BASE = `${ORIGIN}/api`;
@@ -147,9 +149,11 @@ const run = async () => {
   check("bad X-Admin-Token -> 401", byBadHeader.status === 401, byBadHeader.status);
 
   // --- seed a user + document --------------------------------------------
+  seedInvite(dataDir);
   const registered = await userJar.request("POST", "/api/auth/register", {
     email: "alice@example.com",
     password: "supersecret1",
+    invite: TEST_INVITE,
   });
   check("registered alice", registered.status === 201, registered.body);
   const aliceId = registered.body.user.id;

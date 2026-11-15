@@ -13,6 +13,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import { seedInvite, TEST_INVITE } from "./invite-fixture.mjs";
+
 const PORT = 3199;
 const ORIGIN = `http://127.0.0.1:${PORT}`;
 const BASE = `${ORIGIN}/api`;
@@ -233,9 +235,11 @@ const main = async () => {
 
   // second account, promoted to admin, so the last-admin guard is testable
   const bob = makeJar();
+  seedInvite(dataDir);
   const reg = await bob.request("POST", `${BASE}/auth/register`, {
     email: "bob@example.com",
     password: "bobSecret123",
+    invite: TEST_INVITE,
   });
   check("register: second user", reg.status === 200 || reg.status === 201, reg.body);
   const bobId = (await admin.request("GET", "/api/admin/users?q=bob")).body?.items?.[0]?.id;

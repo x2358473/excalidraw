@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import * as auth from "./auth.mjs";
 import { config } from "./config.mjs";
 import { backupTo, db, DB_PATH, now } from "./db.mjs";
+import * as invites from "./invites.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -232,6 +233,7 @@ const overview = () => {
     elements,
     files: files.n,
     sessions,
+    invites: invites.countActive(),
     bytes: {
       files: fileBytes,
       elements: payloadBytes,
@@ -672,6 +674,54 @@ export const createAdminHandler = ({ HttpError, sendJSON, sendBytes, readJSON })
 
     if (req.method === "GET" && action === "docs") {
       sendJSON(req, res, 200, listDocs(url));
+      return;
+    }
+
+    // invite codes: the only way to get an account, so the console owns them
+    if (req.method === "GET" && action === "invites") {
+      sendJSON(req, res, 200, {
+        ...invites.listInvites(url),
+        active: invites.countActive(),
+      });
+      return;
+    }
+
+    if (req.method === "POST" && action === "invites") {
+      const body = await readJSON(req);
+      const created = invites.createInvite({
+        note: body.note,
+        maxUses: body.maxUses,
+        expiresInDays: body.expiresInDays,
+        createdBy: admin.actor,
+      });
+      if (!created.ok) {
+        throw new HttpError(400, "invalid_request", created.reason);
+      }
+      audit(req, admin.actor, "invite.create", created.invite.code, {
+        note: created.invite.note,
+        maxUses: created.invite.maxUses,
+        expiresAt: created.invite.expiresAt,
+      });
+      sendJSON(req, res, 200, {
+        invite: created.invite,
+        active: invites.countActive(),
+      });
+      return;
+    }
+
+    if (req.method === "DELETE" && rest[0] === "invites" && rest[1]) {
+      const code = decodeURIComponent(rest[1]);
+      const result = invites.revokeInvite(code);
+      if (!result.ok) {
+        throw new HttpError(404, "not_found", "no such invite");
+      }
+      if (result.revoked) {
+        audit(req, admin.actor, "invite.revoke", invites.normalizeCode(code), null);
+      }
+      sendJSON(req, res, 200, {
+        revoked: result.revoked,
+        active: invites.countActive(),
+      });
       return;
     }
 

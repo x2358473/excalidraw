@@ -11,6 +11,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import { seedInvite, TEST_INVITE } from "./invite-fixture.mjs";
+
 const PORT = 3198;
 const BASE = `http://127.0.0.1:${PORT}/api`;
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "excalidraw-sync-conv-"));
@@ -167,9 +169,11 @@ const run = async () => {
   await waitForHealth();
 
   const setup = new Device("setup");
+  seedInvite(dataDir);
   await setup.call("POST", "/auth/register", {
     email: "dev@example.com",
     password: "password123",
+    invite: TEST_INVITE,
   });
   const { doc } = await setup.call("POST", "/docs", { name: "共享画板" });
   const docId = doc.id;

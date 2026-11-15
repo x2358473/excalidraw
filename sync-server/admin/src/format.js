@@ -23,6 +23,9 @@ const ACTION_KEYS = {
   "user.delete": "audit.action.user.delete",
   "doc.delete": "audit.action.doc.delete",
   "settings.registration": "audit.action.settings.registration",
+  "invite.create": "audit.action.invite.create",
+  "invite.revoke": "audit.action.invite.revoke",
+  "user.register": "audit.action.user.register",
 };
 
 export const actionLabel = (action) => {

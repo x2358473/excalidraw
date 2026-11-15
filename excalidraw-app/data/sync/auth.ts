@@ -44,10 +44,14 @@ export const login = async (email: string, password: string) => {
   return user;
 };
 
-export const register = async (email: string, password: string) => {
+export const register = async (
+  email: string,
+  password: string,
+  invite: string,
+) => {
   const { user } = await apiFetch<{ user: SyncUser }>("/auth/register", {
     method: "POST",
-    body: { email, password },
+    body: { email, password, invite },
   });
   setSyncUser(user);
   return user;

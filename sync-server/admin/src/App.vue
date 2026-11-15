@@ -12,6 +12,7 @@ import Login from "./views/Login.vue";
 // lands on Users/Audit/Settings first.
 const Overview = defineAsyncComponent(() => import("./views/Overview.vue"));
 const Users = defineAsyncComponent(() => import("./views/Users.vue"));
+const Invites = defineAsyncComponent(() => import("./views/Invites.vue"));
 const Docs = defineAsyncComponent(() => import("./views/Docs.vue"));
 const Audit = defineAsyncComponent(() => import("./views/Audit.vue"));
 const Settings = defineAsyncComponent(() => import("./views/Settings.vue"));
@@ -20,7 +21,14 @@ const loading = ref(true);
 const session = ref({ enabled: false, authenticated: false, actor: null, via: null });
 const tab = ref("overview");
 
-const views = { overview: Overview, users: Users, docs: Docs, audit: Audit, settings: Settings };
+const views = {
+  overview: Overview,
+  users: Users,
+  invites: Invites,
+  docs: Docs,
+  audit: Audit,
+  settings: Settings,
+};
 const view = shallowRef(Overview);
 
 const title = computed(() => t(`app.nav.${tab.value}`) || t("app.subtitle"));
@@ -71,6 +79,7 @@ onMounted(boot);
         <el-menu class="console-menu" :default-active="tab" @select="select">
           <el-menu-item index="overview">{{ t("app.nav.overview") }}</el-menu-item>
           <el-menu-item index="users">{{ t("app.nav.users") }}</el-menu-item>
+          <el-menu-item index="invites">{{ t("app.nav.invites") }}</el-menu-item>
           <el-menu-item index="docs">{{ t("app.nav.docs") }}</el-menu-item>
           <el-menu-item index="audit">{{ t("app.nav.audit") }}</el-menu-item>
           <el-menu-item index="settings">{{ t("app.nav.settings") }}</el-menu-item>

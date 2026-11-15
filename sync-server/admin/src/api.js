@@ -58,6 +58,11 @@ export const api = {
   users: (params) => request(`/users${query(params)}`),
   docs: (params) => request(`/docs${query(params)}`),
   audit: (params) => request(`/audit${query(params)}`),
+  invites: (params) => request(`/invites${query(params)}`),
+
+  createInvite: (body) => request("/invites", { method: "POST", body }),
+  revokeInvite: (code) =>
+    request(`/invites/${encodeURIComponent(code)}`, { method: "DELETE" }),
 
   setRegistration: (allowRegistration) =>
     request("/settings", { method: "POST", body: { allowRegistration } }),

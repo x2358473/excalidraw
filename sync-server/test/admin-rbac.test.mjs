@@ -7,6 +7,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import { seedInvite, TEST_INVITE } from "./invite-fixture.mjs";
+
 const PORT = 3199;
 const ORIGIN = `http://127.0.0.1:${PORT}`;
 const BASE = `${ORIGIN}/api`;
@@ -160,9 +162,11 @@ const run = async () => {
 
   // a second account, promoted through the console
   const guest = makeJar();
+  seedInvite(dataDir);
   const registered = await guest.request("POST", `${BASE}/auth/register`, {
     email: "guest@example.test",
     password: "guest-password-123",
+    invite: TEST_INVITE,
   });
   check("guest registers", registered.status === 201 || registered.status === 200, registered.body);
 

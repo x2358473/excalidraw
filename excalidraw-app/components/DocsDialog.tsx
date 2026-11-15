@@ -9,7 +9,7 @@ import React, {
 } from "react";
 
 import { atom, useAtom, useAtomValue } from "../app-jotai";
-import { docUrl } from "../app_constants";
+import { docUrl, readInviteFromLocation } from "../app_constants";
 
 import { SyncError, fetchImageObjectUrl } from "../data/sync/api";
 import {
@@ -73,6 +73,7 @@ const AuthForm: React.FC<{ onDone: () => void }> = ({ onDone }) => {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [invite, setInvite] = useState(readInviteFromLocation);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -87,7 +88,7 @@ const AuthForm: React.FC<{ onDone: () => void }> = ({ onDone }) => {
       if (mode === "login") {
         await login(email, password);
       } else {
-        await register(email, password);
+        await register(email, password, invite);
       }
       onDone();
     } catch (caught: any) {
@@ -99,6 +100,10 @@ const AuthForm: React.FC<{ onDone: () => void }> = ({ onDone }) => {
             ? syncString(langCode, "errEmailTaken")
             : caught.code === "weak_password"
             ? syncString(langCode, "errWeakPassword")
+            : caught.code === "invalid_invite"
+            ? syncString(langCode, "errInvalidInvite")
+            : caught.code === "registration_closed"
+            ? syncString(langCode, "errRegistrationClosed")
             : caught.message
           : syncString(langCode, "errNetwork"),
       );
@@ -138,6 +143,21 @@ const AuthForm: React.FC<{ onDone: () => void }> = ({ onDone }) => {
           required
         />
       </label>
+
+      {mode === "register" && (
+        <label className="DocsDialog__field">
+          <span>{syncString(langCode, "invite")}</span>
+          <input
+            type="text"
+            autoComplete="off"
+            spellCheck={false}
+            value={invite}
+            onChange={(event) => setInvite(event.target.value)}
+            placeholder={syncString(langCode, "invitePlaceholder")}
+            required
+          />
+        </label>
+      )}
 
       {error && <div className="DocsDialog__error">{error}</div>}
 

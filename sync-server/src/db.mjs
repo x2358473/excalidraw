@@ -128,6 +128,23 @@ db.exec(`
     ip         TEXT
   );
   CREATE INDEX IF NOT EXISTS audit_at ON audit_log(at DESC);
+
+  -- Invite codes are the only way in: registration is closed to strangers, and
+  -- whoever wants an account asks an admin for a code. Codes are soft-deleted
+  -- (revoked_at) so the audit trail keeps pointing at something.
+  CREATE TABLE IF NOT EXISTS invites (
+    code         TEXT PRIMARY KEY,        -- AAAA-BBBB-CCCC, stored without dashes
+    note         TEXT,                    -- who this one was meant for
+    max_uses     INTEGER NOT NULL DEFAULT 1,
+    used         INTEGER NOT NULL DEFAULT 0,
+    created_by   TEXT,                    -- admin e-mail, or "token"
+    created_at   INTEGER NOT NULL,
+    expires_at   INTEGER,                 -- null = never expires
+    revoked_at   INTEGER,                 -- null = still valid
+    last_used_at INTEGER,
+    last_used_by TEXT                     -- e-mail of the last account created
+  );
+  CREATE INDEX IF NOT EXISTS invites_created ON invites(created_at DESC);
 `);
 
 // `role` was added after the first release; keep both fresh and upgraded

@@ -58,16 +58,20 @@ describe("actions", () => {
     expect(actionLabel("admin.login")).toBe("登录管理台");
     expect(actionLabel("user.set-role")).toBe("修改角色");
     expect(actionLabel("settings.registration")).toBe("注册开关");
+    expect(actionLabel("invite.create")).toBe("生成邀请码");
+    expect(actionLabel("invite.revoke")).toBe("吊销邀请码");
+    expect(actionLabel("user.register")).toBe("注册账号");
   });
 
   it("falls back to the raw action for anything unknown", () => {
     expect(actionLabel("something.new")).toBe("something.new");
   });
 
-  it("offers exactly the seven filter options", () => {
+  it("offers a filter option per known action", () => {
     const options = actionOptions();
-    expect(options).toHaveLength(7);
+    expect(options).toHaveLength(10);
     expect(options.map((item) => item.value)).toContain("doc.delete");
+    expect(options.map((item) => item.value)).toContain("invite.create");
     expect(options.every((item) => item.label && item.label !== item.value)).toBe(true);
   });
 });

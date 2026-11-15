@@ -90,6 +90,19 @@ export const readDocIdFromLocation = () => {
   }
 };
 
+export const SYNC_INVITE_PARAM = "invite";
+
+/** pre-fills the sign-up form from the `?invite=CODE` links the console hands out */
+export const readInviteFromLocation = () => {
+  try {
+    return (
+      new URLSearchParams(window.location.search).get(SYNC_INVITE_PARAM) || ""
+    );
+  } catch {
+    return "";
+  }
+};
+
 export const docUrl = (docId: string | null) => {
   const url = new URL(window.location.href);
   url.searchParams.delete(SYNC_DOC_PARAM);

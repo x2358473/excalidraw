@@ -7,6 +7,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import { seedInvite, TEST_INVITE } from "./invite-fixture.mjs";
+
 const PORT = 3199;
 const BASE = `http://127.0.0.1:${PORT}/api`;
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "excalidraw-sync-test-"));
@@ -98,6 +100,8 @@ const run = async () => {
   const expectAtRest = process.env.TEST_PLAINTEXT !== "1";
   check("at-rest flag matches config", health.atRest === expectAtRest, health);
 
+  seedInvite(dataDir);
+
   console.log("\n== auth ==");
   let res = await request("GET", "/auth/me");
   check("me without cookie -> null user", res.status === 200 && res.body.user === null, res.body);
@@ -105,6 +109,7 @@ const run = async () => {
   res = await request("POST", "/auth/register", {
     email: "a@example.com",
     password: "password123",
+    invite: TEST_INVITE,
   });
   check("register -> 201", res.status === 201, res.body);
   const userA = res.body?.user;
@@ -114,20 +119,29 @@ const run = async () => {
   res = await request("POST", "/auth/register", {
     email: "a@example.com",
     password: "password123",
+    invite: TEST_INVITE,
   });
   check("duplicate register -> 409", res.status === 409, res.body);
 
   res = await request("POST", "/auth/register", {
     email: "bad",
     password: "password123",
+    invite: TEST_INVITE,
   });
   check("invalid email -> 400", res.status === 400, res.body);
 
   res = await request("POST", "/auth/register", {
     email: "b@example.com",
     password: "short",
+    invite: TEST_INVITE,
   });
   check("short password -> 400", res.status === 400, res.body);
+
+  res = await request("POST", "/auth/register", {
+    email: "c@example.com",
+    password: "password123",
+  });
+  check("register without an invite -> 400", res.status === 400, res.body);
 
   res = await request("GET", "/auth/me");
   check("me with cookie -> 200", res.status === 200 && res.body.user.id === userA.id, res.body);
@@ -245,6 +259,7 @@ const run = async () => {
   await request("POST", "/auth/register", {
     email: "c@example.com",
     password: "password123",
+    invite: TEST_INVITE,
   });
   res = await request("GET", `/docs/${docId}`);
   check("other user cannot read doc", res.status === 404, res.status);
