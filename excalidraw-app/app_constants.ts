@@ -52,10 +52,50 @@ export const STORAGE_KEYS = {
   __LEGACY_LOCAL_STORAGE_LIBRARY: "excalidraw-library",
 } as const;
 
-export const COOKIES = {
-  AUTH_STATE_COOKIE: "excplus-auth",
-} as const;
+// ---------------------------------------------------------------------------
+// account sync (`?doc=<id>`)
+//
+// Storage is namespaced per document so that several tabs editing different
+// boards don't overwrite each other's localStorage entry. Without a doc id the
+// keys stay exactly as before, keeping the local-only mode intact.
+// ---------------------------------------------------------------------------
+export const SYNC_DOC_PARAM = "doc";
 
-export const isExcalidrawPlusSignedUser = document.cookie.includes(
-  COOKIES.AUTH_STATE_COOKIE,
-);
+/** base url of the sync server; empty string => same origin (vite proxy/nginx) */
+export const SYNC_BASE_URL = import.meta.env.VITE_APP_SYNC_URL || "";
+
+/** push debounce for cloud sync (independent from the local 300ms save) */
+export const SYNC_PUSH_TIMEOUT = 1200;
+/** how often we re-render + upload a thumbnail at most */
+export const SYNC_THUMB_TIMEOUT = 30_000;
+export const SYNC_THUMB_WIDTH = 480;
+
+let activeDocId: string | null = null;
+
+export const getActiveDocId = () => activeDocId;
+
+export const setActiveDocId = (docId: string | null) => {
+  activeDocId = docId;
+};
+
+/** namespaces a storage key by the active document */
+export const storageKey = (key: string) =>
+  activeDocId ? `${key}:${activeDocId}` : key;
+
+export const readDocIdFromLocation = () => {
+  try {
+    return new URLSearchParams(window.location.search).get(SYNC_DOC_PARAM);
+  } catch {
+    return null;
+  }
+};
+
+export const docUrl = (docId: string | null) => {
+  const url = new URL(window.location.href);
+  url.searchParams.delete(SYNC_DOC_PARAM);
+  url.hash = "";
+  if (docId) {
+    url.searchParams.set(SYNC_DOC_PARAM, docId);
+  }
+  return url.toString();
+};

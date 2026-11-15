@@ -1,39 +1,53 @@
-import { STORAGE_KEYS } from "../app_constants";
+/**
+ * Cross-tab change detection.
+ *
+ * Each save bumps a timestamp under a storage key; other tabs compare it with
+ * the value they last saw. Keys are document-scoped (see `storageKey()` in
+ * app_constants), so two tabs on different boards no longer see each other.
+ */
+const LOCAL_STATE_VERSIONS = new Map<string, number>();
 
-// in-memory state (this tab's current state) versions. Currently just
-// timestamps of the last time the state was saved to browser storage.
-const LOCAL_STATE_VERSIONS = {
-  [STORAGE_KEYS.VERSION_DATA_STATE]: -1,
-  [STORAGE_KEYS.VERSION_FILES]: -1,
+/**
+ * Registers the keys this tab tracks. Call once per storage key that can be
+ * written by another tab.
+ */
+export const trackBrowserStateVersion = (key: string) => {
+  if (!LOCAL_STATE_VERSIONS.has(key)) {
+    LOCAL_STATE_VERSIONS.set(key, -1);
+  }
 };
 
-type BrowserStateTypes = keyof typeof LOCAL_STATE_VERSIONS;
-
-export const isBrowserStorageStateNewer = (type: BrowserStateTypes) => {
-  const storageTimestamp = JSON.parse(localStorage.getItem(type) || "-1");
-  return storageTimestamp > LOCAL_STATE_VERSIONS[type];
+export const isBrowserStorageStateNewer = (key: string) => {
+  if (!LOCAL_STATE_VERSIONS.has(key)) {
+    LOCAL_STATE_VERSIONS.set(key, -1);
+  }
+  let storageTimestamp = -1;
+  try {
+    storageTimestamp = JSON.parse(localStorage.getItem(key) || "-1");
+  } catch {
+    storageTimestamp = -1;
+  }
+  return storageTimestamp > (LOCAL_STATE_VERSIONS.get(key) ?? -1);
 };
 
-export const updateBrowserStateVersion = (type: BrowserStateTypes) => {
+export const updateBrowserStateVersion = (key: string) => {
   const timestamp = Date.now();
   try {
-    localStorage.setItem(type, JSON.stringify(timestamp));
-    LOCAL_STATE_VERSIONS[type] = timestamp;
+    localStorage.setItem(key, JSON.stringify(timestamp));
+    LOCAL_STATE_VERSIONS.set(key, timestamp);
   } catch (error) {
     console.error("error while updating browser state verison", error);
   }
 };
 
 export const resetBrowserStateVersions = () => {
-  try {
-    for (const key of Object.keys(
-      LOCAL_STATE_VERSIONS,
-    ) as BrowserStateTypes[]) {
-      const timestamp = -1;
+  for (const key of LOCAL_STATE_VERSIONS.keys()) {
+    const timestamp = -1;
+    try {
       localStorage.setItem(key, JSON.stringify(timestamp));
-      LOCAL_STATE_VERSIONS[key] = timestamp;
+    } catch (error) {
+      console.error(error);
     }
-  } catch (error) {
-    console.error("error while resetting browser state verison", error);
+    LOCAL_STATE_VERSIONS.set(key, timestamp);
   }
 };

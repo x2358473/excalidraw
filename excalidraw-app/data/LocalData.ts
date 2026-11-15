@@ -39,7 +39,11 @@ import type {
 import type { MaybePromise } from "@excalidraw/common/utility-types";
 
 import { appJotaiStore, atom } from "../app-jotai";
-import { SAVE_TO_LOCAL_STORAGE_TIMEOUT, STORAGE_KEYS } from "../app_constants";
+import {
+  SAVE_TO_LOCAL_STORAGE_TIMEOUT,
+  STORAGE_KEYS,
+  storageKey,
+} from "../app_constants";
 
 import { FileManager } from "./FileManager";
 import { FileStatusStore } from "./fileStatusStore";
@@ -88,14 +92,14 @@ const saveDataStateToLocalStorage = (
     }
 
     localStorage.setItem(
-      STORAGE_KEYS.LOCAL_STORAGE_ELEMENTS,
+      storageKey(STORAGE_KEYS.LOCAL_STORAGE_ELEMENTS),
       JSON.stringify(getNonDeletedElements(elements)),
     );
     localStorage.setItem(
-      STORAGE_KEYS.LOCAL_STORAGE_APP_STATE,
+      storageKey(STORAGE_KEYS.LOCAL_STORAGE_APP_STATE),
       JSON.stringify(_appState),
     );
-    updateBrowserStateVersion(STORAGE_KEYS.VERSION_DATA_STATE);
+    updateBrowserStateVersion(storageKey(STORAGE_KEYS.VERSION_DATA_STATE));
     if (localStorageQuotaExceeded) {
       appJotaiStore.set(localStorageQuotaExceededAtom, false);
     }
@@ -215,7 +219,7 @@ export class LocalData {
       // before we use `storage` event synchronization, let's update the flag
       // optimistically. Hopefully nothing fails, and an IDB read executed
       // before an IDB write finishes will read the latest value.
-      updateBrowserStateVersion(STORAGE_KEYS.VERSION_FILES);
+      updateBrowserStateVersion(storageKey(STORAGE_KEYS.VERSION_FILES));
 
       await Promise.all(
         [...addedFiles].map(async ([id, fileData]) => {
