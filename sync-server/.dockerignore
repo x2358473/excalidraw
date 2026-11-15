@@ -1,0 +1,11 @@
+# 构建上下文里只留需要的：src/、admin/ 的源码与 lockfile、package.json、README
+node_modules
+admin/node_modules
+admin/dist
+data
+test
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store

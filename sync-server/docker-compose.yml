@@ -1,0 +1,172 @@
+# =============================================================================
+# Excalidraw 同步服务端 —— 一体镜像（前端 + /api + /admin）docker compose
+#
+#   cp .env.example .env      # 至少填 SYNC_MASTER_KEY
+#   docker compose up -d --build
+#   docker compose logs -f
+#
+# 设计约定
+# - 一个容器就是整个产品：`/` 是前端静态文件、`/api/*` 是同步 API、`/admin` 是管理台。
+#   镜像里没有 nginx、不监听 443、不改写 URL；TLS 与路由交给外部反代，只需一条：
+#       location / { proxy_pass http://127.0.0.1:3002; }
+#   （同源是关键：cookie 是 SameSite=Lax，拆到另一个域名/端口会掉登录。）
+# - 构建上下文是**仓库根目录**（前端在 sync-server/ 之外），所以 context 写 `..`。
+# - 所有可配置项都通过 `environment:` 显式传入（见下方逐项注释，默认值与
+#   src/config.mjs 一致）。`${VAR}` 由 compose 从「当前 shell 环境」或「同目录 .env」
+#   取值；容器内只会看到这里列出来的变量 —— 没有隐式透传，新增参数必须在这里加一行。
+# - 数值必须加引号，否则 YAML 会当整数处理；布尔请用 "1"/"0"（服务端也接受 true/false/yes/on）。
+# - 镜像已带 HEALTHCHECK 与 STOPSIGNAL，`docker stop` 会优雅关闭并 checkpoint WAL。
+#   注意 podman build 会丢弃镜像里的 HEALTHCHECK，所以下方 healthcheck: 又写了一份。
+#
+# 完整部署说明（参数表、nginx TLS 反代、备份、升级、排障）见 DEPLOY.md。
+# =============================================================================
+
+name: excalidraw-sync
+
+services:
+  sync:
+    image: ${SYNC_IMAGE:-excalidraw:local}
+    build:
+      # 前端在 sync-server/ 之外，构建上下文必须是仓库根
+      context: ..
+      dockerfile: sync-server/Dockerfile
+      args:
+        # 固定基础镜像版本，便于复现构建
+        NODE_IMAGE: ${NODE_IMAGE:-node:22-alpine}
+        BUILD_NODE_IMAGE: ${BUILD_NODE_IMAGE:-node:24-bookworm-slim}
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org/}
+        SYNC_VERSION: ${SYNC_VERSION:-local}
+    restart: unless-stopped
+    init: true
+    # 我们的优雅关闭最多等 5s，留一点余量给 docker 侧的 SIGTERM→SIGKILL
+    stop_grace_period: 15s
+
+    # 镜像里已经有一条等价的 HEALTHCHECK，但 **podman build（buildah）会丢弃
+    # HEALTHCHECK 指令**，所以这里再声明一份：docker compose 与 podman-compose
+    # 都以这里的为准。（纯 `podman run` 需要自己加 --health-cmd，见 README。）
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:' + (process.env.SYNC_PORT || 3002) + '/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 3s
+      start_period: 5s
+      retries: 3
+
+    environment:
+      # ---- 必填 ---------------------------------------------------------------
+      # 静态加密主密钥（元素 JSON / 图片 / 缩略图 / 历史快照都用它加密）。
+      # 一旦有数据就不能换：换了旧数据全部解不开。生成：openssl rand -base64 32
+      # `:?` 表示「未设置就直接报错退出」，避免用空 key 静默明文落盘。
+      SYNC_MASTER_KEY: ${SYNC_MASTER_KEY:?set SYNC_MASTER_KEY in .env (openssl rand -base64 32)}
+
+      # ---- 监听 ---------------------------------------------------------------
+      SYNC_PORT: "${SYNC_PORT:-3002}"
+      SYNC_HOST: "${SYNC_HOST:-0.0.0.0}"
+      SYNC_DATA_DIR: "/data"
+      NODE_ENV: "production"
+      TZ: ${TZ:-UTC}
+
+      # ---- 会话与 cookie -------------------------------------------------------
+      SYNC_COOKIE_NAME: ${SYNC_COOKIE_NAME:-excalidraw_sid}
+      SYNC_COOKIE_SAMESITE: ${SYNC_COOKIE_SAMESITE:-Lax}
+      # 1 = 只在 https 下下发 cookie。生产环境（外部反代做了 TLS）必须为 1；
+      # 纯 HTTP 试跑时设 0，否则浏览器不保存登录态。
+      SYNC_COOKIE_SECURE: "${SYNC_COOKIE_SECURE:-1}"
+      SYNC_SESSION_TTL_DAYS: "${SYNC_SESSION_TTL_DAYS:-30}"
+
+      # ---- 请求与代理 ---------------------------------------------------------
+      # 单个请求体上限（MB）。必须 ≤ 外部 nginx 的 client_max_body_size
+      SYNC_MAX_BODY_MB: "${SYNC_MAX_BODY_MB:-16}"
+      # 单张图片上限（MB）；前端自己也卡 4 MiB
+      SYNC_MAX_FILE_MB: "${SYNC_MAX_FILE_MB:-4}"
+      # 仅当网页与 API 不同源时才需要（不推荐：cookie 会变成第三方 cookie）
+      SYNC_CORS_ORIGIN: ${SYNC_CORS_ORIGIN:-}
+      SYNC_LOG_REQUESTS: "${SYNC_LOG_REQUESTS:-0}"
+      # 1 = 相信 X-Forwarded-For（放在反代后面就设 1，否则审计里全是反代 IP）
+      SYNC_TRUST_PROXY: "${SYNC_TRUST_PROXY:-1}"
+
+      # ---- 注册与登录限流 -----------------------------------------------------
+      # true=允许自助注册；false=只能由管理员在 /admin 里建号（也可在管理台热切换）
+      SYNC_ALLOW_REGISTRATION: "${SYNC_ALLOW_REGISTRATION:-true}"
+      SYNC_LOGIN_RATE_LIMIT: "${SYNC_LOGIN_RATE_LIMIT:-20}"
+      SYNC_LOGIN_RATE_WINDOW_MINUTES: "${SYNC_LOGIN_RATE_WINDOW_MINUTES:-5}"
+      SYNC_REGISTER_RATE_LIMIT: "${SYNC_REGISTER_RATE_LIMIT:-10}"
+      SYNC_REGISTER_RATE_WINDOW_MINUTES: "${SYNC_REGISTER_RATE_WINDOW_MINUTES:-10}"
+
+      # ---- 密码哈希（scrypt） --------------------------------------------------
+      # 哈希串里自带参数，改了只影响新密码
+      SYNC_SCRYPT_N: "${SYNC_SCRYPT_N:-16384}"
+      SYNC_SCRYPT_R: "${SYNC_SCRYPT_R:-8}"
+      SYNC_SCRYPT_P: "${SYNC_SCRYPT_P:-1}"
+      SYNC_SCRYPT_KEYLEN: "${SYNC_SCRYPT_KEYLEN:-32}"
+
+      # ---- 管理台 /admin ------------------------------------------------------
+      # 应急令牌：设置后可用它登录 /admin（脚本用 X-Admin-Token 头）。平时可留空。
+      SYNC_ADMIN_TOKEN: ${SYNC_ADMIN_TOKEN:-}
+      # 首次启动时引导一个管理员账号：账号不存在则创建，存在则升权。
+      # 建好后可以把 SYNC_ADMIN_PASSWORD 从 .env 里删掉（账号密码已存库）。
+      SYNC_ADMIN_EMAIL: ${SYNC_ADMIN_EMAIL:-}
+      SYNC_ADMIN_PASSWORD: ${SYNC_ADMIN_PASSWORD:-}
+      SYNC_ADMIN_COOKIE_NAME: ${SYNC_ADMIN_COOKIE_NAME:-excalidraw_admin}
+      SYNC_ADMIN_SESSION_HOURS: "${SYNC_ADMIN_SESSION_HOURS:-12}"
+      SYNC_ADMIN_LOGIN_RATE_LIMIT: "${SYNC_ADMIN_LOGIN_RATE_LIMIT:-10}"
+      SYNC_ADMIN_LOGIN_RATE_WINDOW_MINUTES: "${SYNC_ADMIN_LOGIN_RATE_WINDOW_MINUTES:-10}"
+      SYNC_ADMIN_PAGE_SIZE_MAX: "${SYNC_ADMIN_PAGE_SIZE_MAX:-200}"
+
+      # ---- 部署相关 -----------------------------------------------------------
+      # 前端静态文件目录（镜像内已就位）。设为空字符串 = 纯后端镜像，
+      # 前端交给 CDN / 另一个容器托管（此时务必保证仍是同源，否则 cookie 会丢）。
+      SYNC_WEB_DIR: ${SYNC_WEB_DIR:-/app/web}
+      # 管理台"打开画板"按钮指向的前端地址，例如 https://draw.example.com
+      SYNC_PUBLIC_APP_URL: ${SYNC_PUBLIC_APP_URL:-}
+
+      # ---- 存储与同步语义 -----------------------------------------------------
+      # sqlite fsync 策略：FULL=最安全（默认）/ NORMAL / OFF
+      SYNC_SQLITE_SYNCHRONOUS: "${SYNC_SQLITE_SYNCHRONOUS:-FULL}"
+      # 每个画板保留的历史版本数（用于"回滚"）
+      SYNC_MAX_REVS: "${SYNC_MAX_REVS:-10}"
+      # 每 N 个版本写一次快照（1 = 每次都写）
+      SYNC_SNAPSHOT_EVERY: "${SYNC_SNAPSHOT_EVERY:-5}"
+      # 已删除元素的墓碑保留天数（多端离线同步依赖它）
+      SYNC_DELETED_ELEMENT_TTL_DAYS: "${SYNC_DELETED_ELEMENT_TTL_DAYS:-7}"
+      # 参与同步的 appState 键（逗号分隔）
+      SYNC_APP_STATE_KEYS: ${SYNC_APP_STATE_KEYS:-viewBackgroundColor,gridSize}
+
+    ports:
+      # 默认只绑本机回环：外部反代在同一台机器上时直接用 127.0.0.1:3002。
+      # 反代在别的机器上才改成 "0.0.0.0:3002:3002" 或指定内网 IP。
+      - "${SYNC_BIND_ADDR:-127.0.0.1}:${SYNC_PUBLISHED_PORT:-3002}:${SYNC_PORT:-3002}"
+
+    volumes:
+      # 命名卷：docker 会按镜像里的属主（uid 1000）初始化，无需手工 chown。
+      # 想换成宿主机目录（备份方便）就删掉下面两行，改用：
+      #   - ${SYNC_DATA_HOST_DIR:-./data}:/data
+      # 并先执行：mkdir -p ./data && sudo chown -R 1000:1000 ./data
+      - sync-data:/data
+
+    # 只读根文件系统；服务端只往 /data 写，/tmp 给它一个内存盘
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+    # 如果反代也是 compose 服务、且想用服务名访问，取消下面注释并保留网络
+    # networks:
+    #   - proxy
+
+volumes:
+  sync-data:
