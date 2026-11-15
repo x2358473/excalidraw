@@ -62,7 +62,7 @@ curl -s http://127.0.0.1:3002/api/health
 # {"ok":true,"atRest":true,"registration":true,"web":true,"time":…}
 ```
 
-然后照第 5 节配 nginx，浏览器打开 `https://draw.example.com` 就能注册、建画板；`https://draw.example.com/admin` 用 `SYNC_ADMIN_EMAIL` 那个账号登录。
+然后照第 5 节配 nginx，浏览器打开 `https://draw.example.com` 就能建画板；`https://draw.example.com/admin` 用 `SYNC_ADMIN_EMAIL` 那个账号登录。**注册需要邀请码**：在管理台「邀请码」页生成一条（可设次数与有效期），把 `https://draw.example.com/?invite=ABCD-EFGH-JKLM` 发给对方即可。
 
 > 纯 HTTP 试跑（没有 TLS）时要把 `SYNC_COOKIE_SECURE=0`，否则浏览器不会保存登录 cookie。
 
@@ -117,7 +117,7 @@ docker run -d --name excalidraw -p 127.0.0.1:3002:3002 \
 
 | 参数 | 默认 | 说明 |
 | --- | --- | --- |
-| `SYNC_ALLOW_REGISTRATION` | `true` | `false`/`0` 关闭自助注册（也可在管理台热切换） |
+| `SYNC_ALLOW_REGISTRATION` | `true` | 注册总闸：`false`/`0` 后即使有有效邀请码也注册不了（也可在管理台热切换）。注册本身始终需要邀请码，见 4.7 下方说明 |
 | `SYNC_LOGIN_RATE_LIMIT` | `20` | 登录尝试次数 |
 | `SYNC_LOGIN_RATE_WINDOW_MINUTES` | `5` | 上面次数的窗口 |
 | `SYNC_REGISTER_RATE_LIMIT` | `10` | 注册尝试次数 |
@@ -146,7 +146,9 @@ docker run -d --name excalidraw -p 127.0.0.1:3002:3002 \
 | `SYNC_ADMIN_LOGIN_RATE_LIMIT` | `10` | 管理台登录尝试次数 |
 | `SYNC_ADMIN_LOGIN_RATE_WINDOW_MINUTES` | `10` | 上面次数的窗口 |
 | `SYNC_ADMIN_PAGE_SIZE_MAX` | `200` | 列表接口单页上限 |
-| `SYNC_PUBLIC_APP_URL` | 空 | 管理台「打开画板」跳转地址，如 `https://draw.example.com` |
+| `SYNC_PUBLIC_APP_URL` | 空 | 前端站点地址，如 `https://draw.example.com`。管理台「打开画板」和**邀请码的注册链接**都用它；留空则只能手抄邀请码 |
+
+> **邀请码**：注册必须带邀请码，没有 `SYNC_*` 开关能放开这一点——`SYNC_ALLOW_REGISTRATION` 只是总闸。管理员在 `/admin` 的「邀请码」页（或 `POST /api/admin/invites`）生成：可设备注、可使用次数（1–1000）、有效期（0–3650 天，0 = 永久），生成后复制 `https://<SYNC_PUBLIC_APP_URL>/?invite=ABCD-EFGH-JKLM` 发给对方，对方打开就自动填好。用邀请码注册的账号一律是普通用户，进不了管理台。凭证泄漏时在列表里吊销（幂等），已注册的账号不受影响。
 
 ### 4.8 存储与同步语义
 
@@ -479,6 +481,7 @@ docker run -v /opt/excalidraw-data:/data …
 - [ ] `SYNC_TRUST_PROXY=1`（否则审计 IP 与限流都不准）
 - [ ] 管理员账号已建，`SYNC_ADMIN_PASSWORD` 从 .env 删掉
 - [ ] 按需关闭自助注册：`SYNC_ALLOW_REGISTRATION=false`（管理台可热切换）
+- [ ] 确认账号只能靠邀请码开通：在管理台生成一条邀请码并测一次注册，用完即吊销或设成一次性
 - [ ] 容器只绑 `127.0.0.1`，公网只暴露 nginx 的 443
 - [ ] 备份 cron 跑通，并**实际演练过一次恢复**
 - [ ] `curl /api/health` 返回 `atRest:true, web:true`

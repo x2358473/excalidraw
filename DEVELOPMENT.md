@@ -50,6 +50,7 @@
 | 静态加密（AES-256-GCM）而非 E2EE | 明确取舍：**服务端管理员可读是允许的**，目标是"外部/其他用户拿不到"；E2EE 会让服务端合并、缩略图、管理台全部失效 |
 | `node:sqlite` 而不是 Postgres | 零依赖、单文件、备份就是复制一个 `.db`；单机部署足够 |
 | 客户端 localStorage 用 `excalidraw:<docId>` 命名空间 | 一个浏览器可同时持有多个画板，互不覆盖；无 `?doc=` 时是"本地模式" |
+| 注册**只能靠邀请码**，管理员不代建账号 | 私有部署不需要自助注册；邀请码可限次/限期/吊销，比"管理员建号再发密码"更安全（密码从不过第三只手），`SYNC_ALLOW_REGISTRATION` 退化为总闸 |
 
 ---
 
@@ -148,6 +149,7 @@ npm install --ignore-scripts                       # 绕开 postinstall 的 spaw
 
 - `vite build` 报 `Error: spawn EPERM`（esbuild 子进程）→ 需要放开沙箱（`danger-full-access`）。
 - prettier 入口是 `node node_modules\prettier\bin-prettier.js`（`bin/prettier.cjs` 不存在）。
+- `node sync-server/test/config.test.mjs` 在沙箱里必失败：它用 `spawnSync(..., { encoding: "utf8" })` 抓子进程输出，管道 stdio 被禁 → `status: null, error: EPERM`，报 `Error: child failed: undefined`（`test/config.test.mjs:34`）。放开沙箱后才是真结果，别当回归。
 - PowerShell 里 node 的 `UNDICI-EHPA`/`ExperimentalWarning` 打到 stderr 会让命令显示 `[exit code: 1]`，**不代表失败**，要看实际输出。
 
 ---
@@ -160,8 +162,8 @@ npm install --ignore-scripts                       # 绕开 postinstall 的 spaw
 | `node node_modules\eslint\bin\eslint.js --max-warnings=0 excalidraw-app packages/excalidraw` | lint（仓库门禁要求 0 warning） | 0 |
 | `node node_modules\prettier\bin-prettier.js --check "excalidraw-app/**/*.{ts,tsx,scss}"` | 格式 | clean |
 | `node node_modules\vitest\vitest.mjs run excalidraw-app` | 前端 app 侧（文案字典、角标、plus 防回退） | 全绿 |
-| `node sync-server/test/api.test.mjs` 等 6 个 | 后端接口 / 收敛 / 管理台三种鉴权 / SPA 托管 | 全绿 |
-| `npm --prefix sync-server/admin test` | 管理台 40 项（i18n/format/api/登录/用户页） | 全绿 |
+| `node sync-server/test/api.test.mjs` 等 8 个 | 后端接口 / 收敛 / 管理台三种鉴权 / SPA 托管 / 参数四处同步 / **邀请码**（`invites.test.mjs`） | 全绿（`config.test.mjs` 见上节沙箱坑） |
+| `npm --prefix sync-server/admin test` | 管理台 48 项（i18n/format/api/登录/用户页/邀请码页） | 全绿 |
 | `yarn build:app` | 生产构建（含 `tsc` 之外的类型剥离） | 通过 |
 
 **已知的既有失败（不是我们引入的）**：全量 `vitest run` 里 `packages/excalidraw/components/DefaultSidebar.test.tsx`(7) 与 `Sidebar/Sidebar.test.tsx`(3) 失败，原因是 `packages/excalidraw/components/hoc/withInternalFallback.tsx:18` 的 `useTunnels()` 返回 `undefined`（该 commit 自带）；`packages/element/tests/fractionalIndex.test.ts` 在并行负载下偶发超时，单跑通过。
@@ -169,7 +171,7 @@ npm install --ignore-scripts                       # 绕开 postinstall 的 spaw
 ### 提交前清单
 
 1. `tsc` 0 错误；2. `eslint --max-warnings=0` 0 warning；3. prettier clean；
-2. 动过服务端 → 跑后端 6 套；动过管理台 → `npm --prefix sync-server/admin test` + `run build`；
+2. 动过服务端 → 跑后端 8 套；动过管理台 → `npm --prefix sync-server/admin test` + `run build`；
 3. 动过 `excalidraw-app` → `vitest run excalidraw-app`；
 4. 动过同步语义 → 必须跑 `test/convergence.test.mjs`，并确认 `merge.mjs` 与 `reconcile.ts` 仍一致；
 5. 改了 UI 文案 → 中英两份都补。
@@ -247,6 +249,7 @@ npm install --ignore-scripts                       # 绕开 postinstall 的 spaw
 - **无前端 e2e**：`vitest` 只测纯逻辑与组件；UI 靠 ego-browser 手工验证 + 静态防回退测试。
 - **缩略图**有 30s 节流（`SYNC_THUMB_TIMEOUT`），频繁改动时列表缩略图不是实时。
 - **管理台 bundle** 约 1.0MB JS（Element Plus + ECharts），已按视图拆 chunk、EP 按需引入；如还要压，可把 ECharts 再拆到按需图表类型。
+- **邀请码靠人工分发**：没有邮件/IM 发送通道，管理台只负责生成、复制码与复制链接；码不绑定邮箱（谁拿到谁用），需要限定到个人时就设「一次 + 有效期」。
 
 ---
 
@@ -312,6 +315,9 @@ podman 与 docker 的三处差异（命令见 `sync-server/README.md` §3.1）�
 | D2 | 用本机 podman 真实构建并跑通一体镜像（251MB）：Dockerfile 补 COPY `.env.development`（`scripts/buildPackage.js` 两个 env 都解析，缺则 `build:packages` ENOENT）；compose 增 `healthcheck:`（buildah 丢镜像 HEALTHCHECK）；真机验证抓到 `excalidraw-app/index.html` 里残留的 `excplus-autoredirect` → `app.excalidraw.com` 跳转脚本（已删），`no-plus-surfaces.test.ts` 的扫描扩展名加 `.html` 防再犯 |
 | D3 | 参数全量可配置：`config.mjs` 从 18 个 `SYNC_*` 扩到 **37 个**（全部带默认值），新增 `SYNC_TRUST_PROXY`（反代后取真实 IP，审计/限流不再按反代 IP）、`SYNC_COOKIE_NAME/SAMESITE`、`SYNC_MAX_FILE_MB`、`SYNC_SNAPSHOT_EVERY`、`SYNC_APP_STATE_KEYS`、限流四件套、scrypt 四项、管理台四项；修掉 `SYNC_ALLOW_REGISTRATION` 只认 `"false"` 的坑（现在 `0/no/off` 都能关）；新增 `sync-server/DEPLOY.md`（参数表 + nginx TLS 反代 + 备份/恢复 + 升级 + 排障）、`test/config.test.mjs`（40 项：默认值/覆盖/布尔拼写/cookie 与 IP 提取）与 `test/params.test.mjs`（参数四处同步：src ↔ compose ↔ .env.example ↔ DEPLOY.md） |
 | D4 | 在局域网 Ubuntu（Docker 29）上真实构建并验证一体镜像：镜像 364 MB、增量重建 ~1 分钟；容器实测 health `{ok,atRest,web}`、`/` 6297 B 无 plus 残留、`/admin` 200、注册 201 + 同步 rev 1 + 管理台登录都通过、`docker stop` 退出码 0 且 WAL 已 checkpoint。顺带修两处真问题：`sync-server/Dockerfile` 去掉 `# syntax=docker/dockerfile:1.7`（没有 Docker Hub 出口的机器会卡在拉前端镜像）；`db.mjs` 启动前检查 `SYNC_DATA_DIR` 可写，bind-mount 属主不对时直接给出 `chown 1000:1000` 提示而不是裸 SQLite 报错 |
+| E | 二开收尾三件：①`packages/common/src/utils.ts` 的 `isWritableElement` 补 `email/url/tel`（原来只有 `text/number/password/search`，邮箱框里按 `@`＝Shift+2 会命中 `actionZoomToFitSelection` 的 `code === Digit2 && shiftKey`，字符被 `preventDefault` 吞掉同时画布执行 zoomToFit；同理 `a/r/l/o/d/t/p/n/e/h/f/q` 会静默切工具）+ `utils.test.ts` 用例；②注册改为**邀请码制**（详见下方 E2）；③左上角菜单删 `MainMenu.DefaultItems.Socials`（GitHub/关注我们/Discord）与命令面板四条社交链接（含 YouTube），图标 import 一并收窄 |
+| E2 | 邀请码注册全链路（**未新增任何 `SYNC_*`**）：`src/invites.mjs`（`ABCD-EFGH-JKLM` 12 位、字母表剔 `O0I1`、比对忽略大小写与连字符、原子 `UPDATE … WHERE used < max_uses` 消费、失败不消耗、幂等吊销、`linkFor()` 拼 `SYNC_PUBLIC_APP_URL?invite=`）+ `db.mjs` 新表 `invites` + `admin.mjs` 三条路由（`GET/POST /api/admin/invites`、`DELETE /api/admin/invites/:code`）+ overview 加 `invites` 计数 + `server.mjs` register 校验顺序（总闸→限流→邮箱格式→密码强度→邀请码可用→邮箱未占→同事务消费+建号）+ 管理台「邀请码」页（`views/Invites.vue`，列表/生成/复制码/复制链接/吊销，中英双语）+ 画板页 `AuthForm` 增邀请码字段并支持 `?invite=` 预填（`app_constants.ts` 的 `readInviteFromLocation`）+ `strings.ts` 四键 + `test/invites.test.mjs`（覆盖门禁/生成/兑换/普通用户/失败不消耗/多次/过期/吊销/参数校验/总闸/审计）+ `test/invite-fixture.mjs`（既有 5 个测试文件补 `seedInvite`）+ `admin/test/invites.test.js`。审计动作 `invite.create`/`invite.revoke`/`user.register` |
+| E3 | 修一体镜像下的 **PWA 劫持 `/admin`**：`excalidraw-app/vite.config.mts` 的 `VitePWA.workbox` 原来没有 `navigateFallbackDenylist`，workbox 默认把 scope（`/`）内所有导航回落预缓存的 `index.html` → 浏览器先打开过画板后，访问同源的 `/admin` 渲染出的是画板（`curl` 同一 URL 却正常，故只能靠真机发现）；同时 `/assets/[^/]+\\.js$` 那条 `CacheFirst`（`lazy-chunks`，90 天）也会命中 `/admin/assets/*.js`，升级镜像后管理台可能继续跑旧 JS。修法：加 `navigateFallbackDenylist: [/^\\/admin/, /^\\/api\\//]`，并把该 `urlPattern` 改成 `^(?!.*\\/admin\\/).*\\/assets\\/[^/]+\\.js$`。改后须重建 `excalidraw-app` 产物（`build/sw.js` 里应能看到 `new e.NavigationRoute(...,{denylist:[/^\\/admin/,/^\\/api\\//]})`） |
 
 ---
 

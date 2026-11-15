@@ -28,7 +28,7 @@ yarn start            # vite on :3001，已内置 /api -> :3002 代理
 
 浏览器打开 <http://localhost:3001>：
 
-1. 右上角点「本地模式」→ 注册账号（邮箱 + 8 位以上密码）
+1. 右上角点「本地模式」→ 注册账号（邮箱 + 8 位以上密码 + **邀请码**）。邀请码由管理员在 `http://localhost:3002/admin` 的「邀请码」页生成；`?invite=CODE` 链接会自动填好邀请码
 2. 点「新建画板」→ 地址变成 `/?doc=<id>`
 3. 随便画几笔，打开「我的画板」应能看到缩略图与更新时间
 4. 换一台设备（或隐身窗口）用同一账号登录，打开同一个 `?doc=` 链接，内容一致
@@ -45,7 +45,7 @@ yarn start            # vite on :3001，已内置 /api -> :3002 代理
 | `SYNC_HOST` | `127.0.0.1` | 监听地址；容器内用 `0.0.0.0` |
 | `SYNC_DATA_DIR` | `./data` | SQLite 与文件目录 |
 | `SYNC_MASTER_KEY` | 空 | 设置后对元素、图片、历史快照做 AES-256-GCM 静态加密。**上线必设，且不要更换**（换了旧数据读不出来） |
-| `SYNC_ALLOW_REGISTRATION` | `true` | 账号建完后设为 `false` 关掉注册 |
+| `SYNC_ALLOW_REGISTRATION` | `true` | 注册总闸：设为 `false` 后即使持有有效邀请码也无法注册。注册本身始终需要邀请码（管理台「邀请码」页生成） |
 | `SYNC_COOKIE_SECURE` | `0` | HTTPS 下设为 `1` |
 | `SYNC_SESSION_TTL_DAYS` | `30` | 会话有效期 |
 | `SYNC_MAX_REVS` | `10` | 每文档保留的历史快照数 |
@@ -244,11 +244,14 @@ node src/server.mjs
 
 | 页签 | 能做什么 |
 | --- | --- |
-| 概览 | 用户/画板/元素/图片/活跃会话计数、四层存储占用、近 7/30/90 天的注册/建档/编辑/登录折线图、最近更新的画板 |
+| 概览 | 用户/画板/元素/图片/活跃会话/**可用邀请码**计数、四层存储占用、近 7/30/90 天的注册/建档/编辑/登录折线图、最近更新的画板 |
 | 用户 | 搜索分页；重置密码（返回一次性明文密码并踢掉该账号所有会话）、强制下线、设为/取消管理员、删除（连带画板与磁盘文件） |
+| 邀请码 | 生成邀请码（备注、可使用次数 1–1000、有效期 0–3650 天）、复制邀请码、复制注册链接（`SYNC_PUBLIC_APP_URL?invite=CODE`）、吊销；按状态筛选，显示已用次数与最近使用者 |
 | 画板 | 按名称或所有者搜索；版本号、元素数、图片体积；`SYNC_PUBLIC_APP_URL` 设置后可一键打开；删除（连带图片、缩略图、历史） |
-| 审计日志 | 所有管理动作（登录、重置密码、下线、改角色、删用户/画板、注册开关）都落库，记录操作者、对象、来源 IP、时间 |
+| 审计日志 | 所有管理动作（登录、重置密码、下线、改角色、删用户/画板、注册开关、生成/吊销邀请码、邀请码注册）都落库，记录操作者、对象、来源 IP、时间 |
 | 设置 | 开放/关闭注册（热生效并写入 `meta` 表，重启后保持；显式设置 `SYNC_ALLOW_REGISTRATION` 时以环境变量为准）、下载备份、静态加密状态、数据目录 |
+
+**注册流程**：管理台生成邀请码（或用 `X-Admin-Token` 调 `POST /api/admin/invites`）→ 把 `https://<站点>/?invite=ABCD-EFGH-JKLM` 发给对方 → 对方在画板页注册时邀请码自动填好，注册出来的账号一律是普通用户（`role='user'`），**不能**登录管理台。邀请码字母表去掉了 `O/0/I/1`，输入时不区分大小写、可以省略连字符；同一条码在「次数/有效期/吊销」任一条件失效后立即不可用，而一次失败的注册（邮箱格式错、密码太短、邮箱已被占用）**不会**消耗次数。
 
 **本地开发管理台**（热更新，代理到 3002）：
 
@@ -264,7 +267,7 @@ npm --prefix admin run dev          # 终端 2 → http://127.0.0.1:5180/admin/
 **跑前端单测**：
 
 ```bash
-npm --prefix admin test        # vitest run：i18n / 格式化 / api 封装 / 登录 / 用户页
+npm --prefix admin test        # vitest run：i18n / 格式化 / api 封装 / 登录 / 用户页 / 邀请码页
 npm --prefix admin run test:watch
 ```
 
@@ -275,6 +278,8 @@ curl -H "X-Admin-Token: $SYNC_ADMIN_TOKEN" http://127.0.0.1:3002/api/admin/overv
 curl -H "X-Admin-Token: $SYNC_ADMIN_TOKEN" "http://127.0.0.1:3002/api/admin/users?q=ada&page=1&size=25"
 curl -H "X-Admin-Token: $SYNC_ADMIN_TOKEN" -X POST http://127.0.0.1:3002/api/admin/users/<id>/reset-password
 curl -H "X-Admin-Token: $SYNC_ADMIN_TOKEN" "http://127.0.0.1:3002/api/admin/audit?action=user.set-role"
+curl -H "X-Admin-Token: $SYNC_ADMIN_TOKEN" -X POST -H "Content-Type: application/json" \
+  -d '{"note":"产品组 3 月","maxUses":1,"expiresInDays":7}' http://127.0.0.1:3002/api/admin/invites
 ```
 
 既没设令牌、也没有任何 `role='admin'` 的账号时，`/admin` 仍会打开，但只显示“未启用”提示，所有管理接口返回 401/404——默认安装不会暴露任何管理能力。
@@ -287,7 +292,7 @@ curl -H "X-Admin-Token: $SYNC_ADMIN_TOKEN" "http://127.0.0.1:3002/api/admin/audi
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| POST | `/api/auth/register` | `{email,password}` → 建号 + 设 cookie |
+| POST | `/api/auth/register` | `{email,password,invite}` → 建号 + 设 cookie；缺码/码无效/用尽/过期/吊销统一 `400 invalid_invite`，另见 `409 email_taken`、`400 weak_password`、`403 registration_closed` |
 | POST | `/api/auth/login` | 同上，失败返回 `invalid_credentials` |
 | POST | `/api/auth/logout` | 清 cookie |
 | GET | `/api/auth/me` | `{user}` 或 `{user:null}`（未登录不是 401，方便前端探测） |
@@ -320,6 +325,9 @@ curl -H "X-Admin-Token: $SYNC_ADMIN_TOKEN" "http://127.0.0.1:3002/api/admin/audi
 | GET | `/api/admin/docs?q=&page=&size=` | 画板列表（跨所有者） |
 | DELETE | `/api/admin/docs/:id` | 删除画板及图片、缩略图、历史 |
 | GET | `/api/admin/audit?action=&page=` | 审计日志 |
+| GET | `/api/admin/invites?status=&page=&size=` | 邀请码列表（`status` = active/used/expired/revoked），附 `active` 可用数 |
+| POST | `/api/admin/invites` | `{note,maxUses,expiresInDays}` → `{invite:{code,display,link,…}, active}`；`maxUses` 1–1000、`expiresInDays` 0–3650（0 = 永不过期） |
+| DELETE | `/api/admin/invites/:code` | 吊销（幂等：已吊销返回 `revoked:false`） |
 | POST | `/api/admin/settings` | `{allowRegistration}` |
 | GET | `/api/admin/backup` | 下载一致性快照（`VACUUM INTO` 后的 `.db`） |
 

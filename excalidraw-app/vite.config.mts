@@ -321,6 +321,12 @@ export default defineConfig(({ mode }) => {
         },
 
         workbox: {
+          // Don't answer navigations for server-owned paths with the app shell.
+          // The sync-server serves the admin console at /admin and the API at
+          // /api from the same origin as the app, so letting the SW fall back
+          // to the precached index.html renders the canvas instead of the
+          // admin console.
+          navigateFallbackDenylist: [/^\/admin/, /^\/api\//],
           // don't precache fonts, locales and separate chunks
           globIgnores: [
             "fonts.css",
@@ -395,7 +401,10 @@ export default defineConfig(({ mode }) => {
               },
             },
             {
-              urlPattern: new RegExp("/assets/[^/]+\\.js$"),
+              // app assets only: /admin/assets/* belongs to the admin console
+              // bundle, which ships with the server and must not be served
+              // stale from this cache after an upgrade
+              urlPattern: new RegExp("^(?!.*/admin/).*/assets/[^/]+\\.js$"),
               handler: "CacheFirst",
               options: {
                 cacheName: "lazy-chunks",
