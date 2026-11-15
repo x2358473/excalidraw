@@ -42,6 +42,21 @@ describe("@excalidraw/common/utils", () => {
 
       iframe.remove();
     });
+
+    it("treats email/url/tel inputs as writable", () => {
+      // Regression: the account-sync auth form uses <input type="email">, and
+      // while it was excluded here, typing "@" (shift+2) reached the canvas and
+      // zoomed the board instead of entering the character.
+      for (const type of ["text", "email", "url", "tel"]) {
+        const input = document.createElement("input");
+        input.type = type;
+        expect(isWritableElement(input)).toBe(true);
+      }
+
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      expect(isWritableElement(checkbox)).toBe(false);
+    });
   });
 
   describe("isTransparent()", () => {

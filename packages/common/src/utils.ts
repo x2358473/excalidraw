@@ -128,7 +128,12 @@ export const isWritableElement = (
         (target.type === "text" ||
           target.type === "number" ||
           target.type === "password" ||
-          target.type === "search")) ||
+          target.type === "search" ||
+          // an email/url/tel input is just as writable as a text one; without
+          // these, keys like "@" (shift+2) fall through to canvas shortcuts
+          target.type === "email" ||
+          target.type === "url" ||
+          target.type === "tel")) ||
       (target instanceof targetWindow.HTMLElement &&
         target.closest(".cm-editor") !== null))
   );
