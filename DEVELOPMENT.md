@@ -239,6 +239,19 @@ npm install --ignore-scripts                       # 绕开 postinstall 的 spaw
 
 **排查"改完不同步"** 按顺序查：`?doc=` 是否存在 → 登录 session（`/api/auth/me`）→ `VITE_APP_SYNC_URL`/proxy → 网络面板里 `/api/docs/:id/sync` 的状态码 → 服务端 `docs.rev` 是否增长 → `elements.last_rev` 是否被推进 → 角标状态（`SyncBadge--error` 的 title 有具体错误）。
 
+**跟上游同步（把 `excalidraw/excalidraw` 的新提交并进来）**
+
+1. 准备（只需一次）：`git remote add upstream https://github.com/excalidraw/excalidraw.git`；这个远程只用来 `fetch`，**永远不要往它 push**；
+2. `git fetch upstream master`；
+3. 先**试合并**看冲突，不动工作区也不动任何引用：`git merge-tree --write-tree --name-only HEAD upstream/master`（退出码 1 表示有冲突，随后列出冲突文件；输出里带 `Auto-merging …` 的是自动合并成功，不用管）；
+4. 确认没问题再 `git merge upstream/master`。截至 2026-11，固定只有三处冲突，处理约定：
+   - `excalidraw-app/App.tsx`：上游改到我们已删的 Excalidraw+/cloud-export 分支时**保留删除侧**，不要把 `APP_ROUTES`、`ExcalidrawPlusIframeExport` 之类带回来；
+   - `excalidraw-app/components/ExcalidrawPlusPromoBanner.tsx`：上游常改、我们整份删除，出现 `modify/delete` 冲突时 `git rm` 保留删除侧；
+   - `excalidraw-app/vite.config.mts`：两边的写法都落在 `workbox` 块开头，取上游的 `navigateFallbackAllowlist`（含 `APP_ROUTES` 展开），但**必须保留**我们的 `^(?!.*\/admin\/).*\/assets\/[^/]+\.js$` —— 否则管理台的 JS 会被 app 的 `CacheFirst` 缓存 90 天，升级镜像后管理台继续跑旧代码；
+5. 上游可能顺带带进 `public/404.html`、`vercel.json`、`app_routes.ts`，其中含 `plus.excalidraw.com`、MCP、CLI 链接：按 §7「上游商业入口已删，不要修回来」剥掉链接或整份不带进来。注意 `excalidraw-app/tests/no-plus-surfaces.test.ts` 的扫描根只有 `excalidraw-app` 与 `packages`，**不覆盖 `public/`**，所以 404 页要么别带进来，要么手工确认里面没有 plus 链接；
+6. 解完冲突跑 §6 的完整矩阵（`tsc`、`eslint`、`vitest run excalidraw-app packages/common`、后端 8 套、管理台 vitest），再按需重建镜像；
+7. 风险预期：`sync-server/**` 与 `excalidraw-app/data/sync/**` 上游从未改动过，永远不会冲突；冲突只可能出现在上面那几个 `excalidraw-app` 文件；纯编辑器改动（`packages/excalidraw`、`packages/element`）基本零风险，`packages/common/src/utils.ts`（`isWritableElement`）被改得不勤，但真要合并时记得**我们的邮箱修复不能被上游覆盖掉**。
+
 ---
 
 ## 9. 已知限制与后续路线
@@ -317,7 +330,7 @@ podman 与 docker 的三处差异（命令见 `sync-server/README.md` §3.1）�
 | D4 | 在局域网 Ubuntu（Docker 29）上真实构建并验证一体镜像：镜像 364 MB、增量重建 ~1 分钟；容器实测 health `{ok,atRest,web}`、`/` 6297 B 无 plus 残留、`/admin` 200、注册 201 + 同步 rev 1 + 管理台登录都通过、`docker stop` 退出码 0 且 WAL 已 checkpoint。顺带修两处真问题：`sync-server/Dockerfile` 去掉 `# syntax=docker/dockerfile:1.7`（没有 Docker Hub 出口的机器会卡在拉前端镜像）；`db.mjs` 启动前检查 `SYNC_DATA_DIR` 可写，bind-mount 属主不对时直接给出 `chown 1000:1000` 提示而不是裸 SQLite 报错 |
 | E | 二开收尾三件：①`packages/common/src/utils.ts` 的 `isWritableElement` 补 `email/url/tel`（原来只有 `text/number/password/search`，邮箱框里按 `@`＝Shift+2 会命中 `actionZoomToFitSelection` 的 `code === Digit2 && shiftKey`，字符被 `preventDefault` 吞掉同时画布执行 zoomToFit；同理 `a/r/l/o/d/t/p/n/e/h/f/q` 会静默切工具）+ `utils.test.ts` 用例；②注册改为**邀请码制**（详见下方 E2）；③左上角菜单删 `MainMenu.DefaultItems.Socials`（GitHub/关注我们/Discord）与命令面板四条社交链接（含 YouTube），图标 import 一并收窄 |
 | E2 | 邀请码注册全链路（**未新增任何 `SYNC_*`**）：`src/invites.mjs`（`ABCD-EFGH-JKLM` 12 位、字母表剔 `O0I1`、比对忽略大小写与连字符、原子 `UPDATE … WHERE used < max_uses` 消费、失败不消耗、幂等吊销、`linkFor()` 拼 `SYNC_PUBLIC_APP_URL?invite=`）+ `db.mjs` 新表 `invites` + `admin.mjs` 三条路由（`GET/POST /api/admin/invites`、`DELETE /api/admin/invites/:code`）+ overview 加 `invites` 计数 + `server.mjs` register 校验顺序（总闸→限流→邮箱格式→密码强度→邀请码可用→邮箱未占→同事务消费+建号）+ 管理台「邀请码」页（`views/Invites.vue`，列表/生成/复制码/复制链接/吊销，中英双语）+ 画板页 `AuthForm` 增邀请码字段并支持 `?invite=` 预填（`app_constants.ts` 的 `readInviteFromLocation`）+ `strings.ts` 四键 + `test/invites.test.mjs`（覆盖门禁/生成/兑换/普通用户/失败不消耗/多次/过期/吊销/参数校验/总闸/审计）+ `test/invite-fixture.mjs`（既有 5 个测试文件补 `seedInvite`）+ `admin/test/invites.test.js`。审计动作 `invite.create`/`invite.revoke`/`user.register` |
-| E3 | 修一体镜像下的 **PWA 劫持 `/admin`**：`excalidraw-app/vite.config.mts` 的 `VitePWA.workbox` 原来没有 `navigateFallbackDenylist`，workbox 默认把 scope（`/`）内所有导航回落预缓存的 `index.html` → 浏览器先打开过画板后，访问同源的 `/admin` 渲染出的是画板（`curl` 同一 URL 却正常，故只能靠真机发现）；同时 `/assets/[^/]+\\.js$` 那条 `CacheFirst`（`lazy-chunks`，90 天）也会命中 `/admin/assets/*.js`，升级镜像后管理台可能继续跑旧 JS。修法：加 `navigateFallbackDenylist: [/^\\/admin/, /^\\/api\\//]`，并把该 `urlPattern` 改成 `^(?!.*\\/admin\\/).*\\/assets\\/[^/]+\\.js$`。改后须重建 `excalidraw-app` 产物（`build/sw.js` 里应能看到 `new e.NavigationRoute(...,{denylist:[/^\\/admin/,/^\\/api\\//]})`） |
+| E3 | 修一体镜像下的 **PWA 劫持 `/admin`**：`excalidraw-app/vite.config.mts` 的 `VitePWA.workbox` 原来没有 `navigateFallbackDenylist`，workbox 默认把 scope（`/`）内所有导航回落预缓存的 `index.html` → 浏览器先打开过画板后，访问同源的 `/admin` 渲染出的是画板（`curl` 同一 URL 却正常，故只能靠真机发现）；同时 `/assets/[^/]+\\.js$` 那条 `CacheFirst`（`lazy-chunks`，90 天）也会命中 `/admin/assets/*.js`，升级镜像后管理台可能继续跑旧 JS。修法：`navigateFallbackAllowlist: [/^\/(\?|$)/]` —— 只有 `/`（含查询串，`?doc=`/`?invite=` 都落在这条上）走缓存 app shell，其余一律走网络，`/admin`、`/api` 乃至任何未知路径都交给 sync-server 应答（与上游 `#12654` 的 `navigateFallbackAllowlist` 同思路；上游还列了 `APP_ROUTES`，我们目前没有额外路由，故只列 `/`）。同时把 `/assets/[^/]+\.js$` 那条 `CacheFirst` 收成 `^(?!.*\/admin\/).*\/assets\/[^/]+\.js$`。改后须重建 `excalidraw-app` 产物（`build/sw.js` 里应能看到 `{allowlist:[/^\/(\?|$)/]}`） |
 
 ---
 

@@ -321,12 +321,13 @@ export default defineConfig(({ mode }) => {
         },
 
         workbox: {
-          // Don't answer navigations for server-owned paths with the app shell.
-          // The sync-server serves the admin console at /admin and the API at
-          // /api from the same origin as the app, so letting the SW fall back
-          // to the precached index.html renders the canvas instead of the
-          // admin console.
-          navigateFallbackDenylist: [/^\/admin/, /^\/api\//],
+          // Serve the cached app shell only for the app's own route (`/`, query
+          // string included — the doc and invite links are `?doc=`/`?invite=`).
+          // Everything else goes to the network: the sync-server serves the
+          // admin console at /admin and the API at /api from the same origin,
+          // and unknown paths should reach the server rather than have the
+          // precached canvas rendered over them.
+          navigateFallbackAllowlist: [/^\/(\?|$)/],
           // don't precache fonts, locales and separate chunks
           globIgnores: [
             "fonts.css",
