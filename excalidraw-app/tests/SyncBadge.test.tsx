@@ -40,6 +40,17 @@ describe("SyncBadge", () => {
       syncString(defaultLang.code, "openBoards"),
     );
     expect(el.classList.contains("SyncBadge--idle")).toBe(true);
+    expect(el.classList.contains("SyncBadge--local")).toBe(false);
+  });
+
+  it("marks local-only mode when idle without a docId", () => {
+    const { container } = renderBadge({
+      docName: "",
+      state: state({ status: "idle", docId: null }),
+    });
+    const el = badge(container);
+    expect(el.classList.contains("SyncBadge--idle")).toBe(true);
+    expect(el.classList.contains("SyncBadge--local")).toBe(true);
   });
 
   it("keeps the board name when a sync error happens", () => {
@@ -53,6 +64,7 @@ describe("SyncBadge", () => {
     expect(el.textContent).toContain(syncString(defaultLang.code, "error"));
     expect(el.getAttribute("title")).toContain("request failed (500)");
     expect(el.classList.contains("SyncBadge--error")).toBe(true);
+    expect(el.classList.contains("SyncBadge--local")).toBe(false);
   });
 
   it("falls back to a label when the board has no name yet", () => {

@@ -12,6 +12,7 @@ import App from "../src/App.vue";
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
+  window.location.hash = "";
   setLocale("zh-CN");
 });
 
@@ -40,5 +41,26 @@ describe("App", () => {
     await flushPromises();
 
     expect(wrapper.text()).toContain("管理面尚未启用");
+  });
+
+  it("initializes the active tab from window.location.hash and updates on navigation", async () => {
+    window.location.hash = "#invites";
+    api.session.mockResolvedValue({
+      enabled: true,
+      authenticated: true,
+      actor: "admin@demo.local",
+      via: "password",
+    });
+    const wrapper = mount(App);
+    await flushPromises();
+
+    expect(wrapper.find(".console-header h1").text()).toBe("邀请码");
+
+    window.location.hash = "#users";
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    await flushPromises();
+
+    expect(wrapper.find(".console-header h1").text()).toBe("用户");
+    wrapper.unmount();
   });
 });

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, defineAsyncComponent, onMounted, ref, shallowRef } from "vue";
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import zhCn from "element-plus/es/locale/lang/zh-cn";
 import en from "element-plus/es/locale/lang/en";
 
@@ -19,7 +19,6 @@ const Settings = defineAsyncComponent(() => import("./views/Settings.vue"));
 
 const loading = ref(true);
 const session = ref({ enabled: false, authenticated: false, actor: null, via: null });
-const tab = ref("overview");
 
 const views = {
   overview: Overview,
@@ -29,7 +28,15 @@ const views = {
   audit: Audit,
   settings: Settings,
 };
-const view = shallowRef(Overview);
+
+const readHashTab = () => {
+  const key = window.location.hash.replace(/^#\/?/, "");
+  return Object.prototype.hasOwnProperty.call(views, key) ? key : "overview";
+};
+
+const initialTab = readHashTab();
+const tab = ref(initialTab);
+const view = shallowRef(views[initialTab]);
 
 const title = computed(() => t(`app.nav.${tab.value}`) || t("app.subtitle"));
 const elLocale = computed(() => (locale.value === "en" ? en : zhCn));
@@ -47,8 +54,20 @@ const boot = async () => {
 };
 
 const select = (key) => {
+  if (!Object.prototype.hasOwnProperty.call(views, key)) {
+    return;
+  }
   tab.value = key;
   view.value = views[key];
+  if (window.location.hash !== `#${key}`) {
+    window.location.hash = key;
+  }
+};
+
+const onHashChange = () => {
+  const next = readHashTab();
+  tab.value = next;
+  view.value = views[next];
 };
 
 const logout = async () => {
@@ -57,7 +76,14 @@ const logout = async () => {
   await boot();
 };
 
-onMounted(boot);
+onMounted(() => {
+  window.addEventListener("hashchange", onHashChange);
+  boot();
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener("hashchange", onHashChange);
+});
 </script>
 
 <template>

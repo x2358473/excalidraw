@@ -1,4 +1,5 @@
-import { eyeIcon } from "@excalidraw/excalidraw/components/icons";
+import { eyeIcon, gridIcon } from "@excalidraw/excalidraw/components/icons";
+import { useI18n } from "@excalidraw/excalidraw/i18n";
 import { MainMenu } from "@excalidraw/excalidraw/index";
 import React from "react";
 
@@ -7,6 +8,7 @@ import { isDevEnv } from "@excalidraw/common";
 import type { Theme } from "@excalidraw/element/types";
 
 import { LanguageList } from "../app-language/LanguageList";
+import { syncString } from "../data/sync/strings";
 
 import { saveDebugState } from "./DebugCanvas";
 
@@ -18,10 +20,12 @@ export const AppMainMenu: React.FC<{
   theme: Theme | "system";
   refresh: () => void;
 }> = React.memo((props) => {
+  const { langCode } = useI18n();
+
   return (
     <MainMenu>
-      <MainMenu.Item onSelect={props.onBoardsOpen}>
-        我的画板（同步）
+      <MainMenu.Item icon={gridIcon} onSelect={props.onBoardsOpen}>
+        {syncString(langCode, "boards")}
       </MainMenu.Item>
       <MainMenu.DefaultItems.LoadScene />
       <MainMenu.DefaultItems.SaveToActiveFile />

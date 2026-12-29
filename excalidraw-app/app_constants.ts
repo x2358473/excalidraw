@@ -114,9 +114,23 @@ export const readInviteFromLocation = () => {
   }
 };
 
+export const clearInviteFromLocation = () => {
+  try {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has(SYNC_INVITE_PARAM)) {
+      return;
+    }
+    url.searchParams.delete(SYNC_INVITE_PARAM);
+    window.history.replaceState(null, "", url.toString());
+  } catch {
+    // ignore
+  }
+};
+
 export const docUrl = (docId: string | null) => {
   const url = new URL(window.location.href);
   url.searchParams.delete(SYNC_DOC_PARAM);
+  url.searchParams.delete(SYNC_INVITE_PARAM);
   url.hash = "";
   if (docId) {
     url.searchParams.set(SYNC_DOC_PARAM, docId);

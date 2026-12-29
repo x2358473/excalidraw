@@ -9,7 +9,11 @@ import React, {
 } from "react";
 
 import { atom, useAtom, useAtomValue } from "../app-jotai";
-import { docUrl, readInviteFromLocation } from "../app_constants";
+import {
+  clearInviteFromLocation,
+  docUrl,
+  readInviteFromLocation,
+} from "../app_constants";
 
 import { SyncError, fetchImageObjectUrl } from "../data/sync/api";
 import {
@@ -17,6 +21,7 @@ import {
   logout,
   refreshSession,
   register,
+  syncAuthCheckedAtom,
   syncUserAtom,
 } from "../data/sync/auth";
 import { SyncClient } from "../data/sync/SyncClient";
@@ -70,7 +75,9 @@ const Thumb: React.FC<{ docId: string; hasThumb: boolean }> = ({
 // ---------------------------------------------------------------------------
 const AuthForm: React.FC<{ onDone: () => void }> = ({ onDone }) => {
   const { langCode } = useI18n();
-  const [mode, setMode] = useState<"login" | "register">("login");
+  const [mode, setMode] = useState<"login" | "register">(() =>
+    readInviteFromLocation() ? "register" : "login",
+  );
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [invite, setInvite] = useState(readInviteFromLocation);
@@ -89,6 +96,7 @@ const AuthForm: React.FC<{ onDone: () => void }> = ({ onDone }) => {
         await login(email, password);
       } else {
         await register(email, password, invite);
+        clearInviteFromLocation();
       }
       onDone();
     } catch (caught: any) {
@@ -193,7 +201,8 @@ const AuthForm: React.FC<{ onDone: () => void }> = ({ onDone }) => {
 const DocList: React.FC<{
   onClose: () => void;
   currentDocId: string | null;
-}> = ({ onClose, currentDocId }) => {
+  onDocRenamed?: (docId: string, name: string) => void;
+}> = ({ onClose, currentDocId, onDocRenamed }) => {
   const { langCode } = useI18n();
   const user = useAtomValue(syncUserAtom);
   const [docs, setDocs] = useState<DocSummary[] | null>(null);
@@ -255,6 +264,7 @@ const DocList: React.FC<{
     }
     try {
       await SyncClient.rename(doc.id, name);
+      onDocRenamed?.(doc.id, name);
       await load(query.trim());
     } catch (caught: any) {
       setError(caught?.message || syncString(langCode, "renameFailed"));
@@ -361,7 +371,8 @@ const DocList: React.FC<{
 export const DocsDialog: React.FC<{
   currentDocId: string | null;
   onClose: () => void;
-}> = ({ currentDocId, onClose }) => {
+  onDocRenamed?: (docId: string, name: string) => void;
+}> = ({ currentDocId, onClose, onDocRenamed }) => {
   const { langCode } = useI18n();
   const user = useAtomValue(syncUserAtom);
   const [checked, setChecked] = useState(false);
@@ -381,8 +392,14 @@ export const DocsDialog: React.FC<{
     if (!user) {
       return <AuthForm onDone={() => setChecked(true)} />;
     }
-    return <DocList onClose={onClose} currentDocId={currentDocId} />;
-  }, [checked, user, currentDocId, onClose, langCode]);
+    return (
+      <DocList
+        onClose={onClose}
+        currentDocId={currentDocId}
+        onDocRenamed={onDocRenamed}
+      />
+    );
+  }, [checked, user, currentDocId, onClose, onDocRenamed, langCode]);
 
   return (
     <Dialog
@@ -395,14 +412,35 @@ export const DocsDialog: React.FC<{
   );
 };
 
-export const DocsDialogHost: React.FC<{ currentDocId: string | null }> = ({
-  currentDocId,
-}) => {
+export const DocsDialogHost: React.FC<{
+  currentDocId: string | null;
+  onDocRenamed?: (docId: string, name: string) => void;
+}> = ({ currentDocId, onDocRenamed }) => {
   const [open, setOpen] = useAtom(docsDialogStateAtom);
+  const authChecked = useAtomValue(syncAuthCheckedAtom);
+  const user = useAtomValue(syncUserAtom);
+  const autoOpenedInviteRef = useRef(false);
+
+  useEffect(() => {
+    if (
+      authChecked &&
+      !user &&
+      !autoOpenedInviteRef.current &&
+      readInviteFromLocation()
+    ) {
+      autoOpenedInviteRef.current = true;
+      setOpen(true);
+    }
+  }, [authChecked, user, setOpen]);
+
   if (!open) {
     return null;
   }
   return (
-    <DocsDialog currentDocId={currentDocId} onClose={() => setOpen(false)} />
+    <DocsDialog
+      currentDocId={currentDocId}
+      onClose={() => setOpen(false)}
+      onDocRenamed={onDocRenamed}
+    />
   );
 };

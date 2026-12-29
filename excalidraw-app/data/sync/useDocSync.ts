@@ -15,12 +15,14 @@ import type {
   OrderedExcalidrawElement,
 } from "@excalidraw/element/types";
 
-import { atom, useAtomValue } from "../../app-jotai";
+import { appJotaiStore, atom, useAtomValue } from "../../app-jotai";
+import { appLangCodeAtom } from "../../app-language/language-state";
 import { getActiveDocId, SYNC_PUSH_TIMEOUT } from "../../app_constants";
 import { updateStaleImageStatuses } from "../FileManager";
 
 import { SyncError } from "./api";
 import { refreshSession, syncUserAtom } from "./auth";
+import { syncString } from "./strings";
 import { SyncClient } from "./SyncClient";
 import { SyncFileManager } from "./SyncFileManager";
 
@@ -195,14 +197,19 @@ export const useDocSync = (excalidrawAPI: ExcalidrawImperativeAPI | null) => {
         if (error instanceof SyncError && error.status === 404) {
           publish({
             status: "error",
-            error: "这个画板不存在或不属于当前账号",
+            error: syncString(
+              appJotaiStore.get(appLangCodeAtom),
+              "errDocNotFound",
+            ),
           });
           return;
         }
         console.warn("[sync] pull failed", error);
         publish({
           status: error instanceof SyncError ? "error" : "offline",
-          error: error?.message || "同步失败",
+          error:
+            error?.message ||
+            syncString(appJotaiStore.get(appLangCodeAtom), "error"),
         });
       }
     })();
@@ -278,7 +285,9 @@ export const useDocSync = (excalidrawAPI: ExcalidrawImperativeAPI | null) => {
       console.warn("[sync] push failed", error);
       publish({
         status: error instanceof SyncError ? "error" : "offline",
-        error: error?.message || "同步失败",
+        error:
+          error?.message ||
+          syncString(appJotaiStore.get(appLangCodeAtom), "error"),
       });
     }
   }, [excalidrawAPI, publish]);

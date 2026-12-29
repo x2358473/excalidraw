@@ -239,6 +239,12 @@
     opacity: 1;
   }
 
+  &--local &__dot {
+    background: transparent;
+    border: 1.5px solid var(--icon-fill-color, #868e96);
+    opacity: 0.72;
+  }
+
   &--pushing &__dot,
   &--pulling &__dot {
     background: var(--color-warning, #f08c00);

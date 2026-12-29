@@ -38,6 +38,7 @@ export const SyncBadge: React.FC<{
 }> = ({ state, docName, onOpen, compact = false }) => {
   const { langCode } = useI18n();
   const status = statusLabel(state, langCode);
+  const isLocal = state.status === "idle" && !state.docId;
   const name =
     docName || syncString(langCode, state.docId ? "localOnly" : "boards");
 
@@ -53,8 +54,8 @@ export const SyncBadge: React.FC<{
     <button
       type="button"
       className={`SyncBadge SyncBadge--${state.status}${
-        compact ? " SyncBadge--compact" : ""
-      }`}
+        isLocal ? " SyncBadge--local" : ""
+      }${compact ? " SyncBadge--compact" : ""}`}
       onClick={onOpen}
       title={title}
       aria-label={

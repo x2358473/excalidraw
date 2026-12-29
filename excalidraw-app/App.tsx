@@ -135,7 +135,6 @@ import { fontProviders } from "./data/googleFonts";
 
 import "./index.scss";
 
-import { AppSidebar } from "./components/AppSidebar";
 import { DocsDialogHost, docsDialogStateAtom } from "./components/DocsDialog";
 import { SyncBadge } from "./components/SyncBadge";
 import { useDocSync } from "./data/sync/useDocSync";
@@ -377,6 +376,13 @@ const ExcalidrawWrapper = () => {
   // account sync (only active when the URL has `?doc=<id>` and the user is
   // logged in — otherwise the app keeps its local-only behaviour untouched)
   const docSync = useDocSync(excalidrawAPI);
+
+  const defaultTitleRef = useRef(document.title);
+  useEffect(() => {
+    document.title = docSync.docName
+      ? `${docSync.docName} — Excalidraw`
+      : defaultTitleRef.current;
+  }, [docSync.docName]);
 
   const [errorMessage, setErrorMessage] = useState("");
   const isCollabDisabled = isRunningInIframe();
@@ -1076,9 +1082,14 @@ const ExcalidrawWrapper = () => {
           }}
         />
 
-        <AppSidebar />
-
-        <DocsDialogHost currentDocId={docSync.docId} />
+        <DocsDialogHost
+          currentDocId={docSync.docId}
+          onDocRenamed={(id, name) => {
+            if (id === docSync.docId) {
+              docSync.setDocName(name);
+            }
+          }}
+        />
 
         {errorMessage && (
           <ErrorDialog onClose={() => setErrorMessage("")}>

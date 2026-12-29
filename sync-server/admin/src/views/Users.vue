@@ -55,6 +55,19 @@ const resetPassword = async (row) => {
 
 const killSessions = async (row) => {
   try {
+    await ElMessageBox.confirm(
+      t("users.kick.confirm", { email: row.email }),
+      t("users.kick.title"),
+      {
+        type: "warning",
+        confirmButtonText: t("users.kick.ok"),
+        cancelButtonText: t("common.cancel"),
+      },
+    );
+  } catch {
+    return;
+  }
+  try {
     const data = await api.killSessions(row.id);
     ElMessage.success(t("users.kicked", { count: data.killed }));
     load();
@@ -65,6 +78,21 @@ const killSessions = async (row) => {
 
 const toggleRole = async (row) => {
   const next = row.role === "admin" ? "user" : "admin";
+  try {
+    await ElMessageBox.confirm(
+      t(next === "admin" ? "users.promote.confirm" : "users.demote.confirm", {
+        email: row.email,
+      }),
+      t(next === "admin" ? "users.promote.title" : "users.demote.title"),
+      {
+        type: "warning",
+        confirmButtonText: t("users.role.ok"),
+        cancelButtonText: t("common.cancel"),
+      },
+    );
+  } catch {
+    return;
+  }
   try {
     await api.setRole(row.id, next);
     ElMessage.success(next === "admin" ? t("users.promoted") : t("users.demoted"));
