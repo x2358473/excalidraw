@@ -478,6 +478,63 @@ const handleAuth = async (req, res, parts) => {
     return;
   }
 
+  if (req.method === "POST" && action === "logout-all") {
+    const user = requireUser(req);
+    const killed = auth.destroyOtherSessions(user.id, null);
+    res.setHeader("Set-Cookie", auth.clearCookie());
+    sendJSON(req, res, 200, { ok: true, killed });
+    return;
+  }
+
+  if (req.method === "POST" && action === "password") {
+    const user = requireUser(req);
+    if (
+      !auth.rateLimit(
+        `password:${ip}`,
+        config.loginRateLimit,
+        config.loginRateWindowMs,
+      )
+    ) {
+      throw new HttpError(429, "rate_limited", "too many attempts");
+    }
+    const body = await readJSON(req);
+    const currentPassword = String(body.currentPassword || "");
+    const newPassword = String(body.newPassword || "");
+    if (newPassword.length < 8) {
+      throw new HttpError(400, "weak_password", "password must be 8+ chars");
+    }
+    const row = db
+      .prepare("SELECT pwd FROM users WHERE id = ?")
+      .get(user.id);
+    const ok = row ? await auth.verifyPassword(currentPassword, row.pwd) : false;
+    if (!ok) {
+      throw new HttpError(401, "invalid_credentials", "wrong password");
+    }
+    const pwd = await auth.hashPassword(newPassword);
+    const cookies = parseCookies(req.headers.cookie);
+    let revokedSessions = 0;
+    tx(() => {
+      db.prepare("UPDATE users SET pwd = ? WHERE id = ?").run(pwd, user.id);
+      revokedSessions = auth.destroyOtherSessions(
+        user.id,
+        cookies[config.cookieName],
+      );
+      db.prepare(
+        `INSERT INTO audit_log (at, actor, action, target, detail, ip)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      ).run(
+        now(),
+        user.email,
+        "user.change-password",
+        user.email,
+        JSON.stringify({ revokedSessions }),
+        ip,
+      );
+    });
+    sendJSON(req, res, 200, { ok: true, revokedSessions });
+    return;
+  }
+
   if (req.method === "GET" && action === "me") {
     const user = currentUser(req);
     sendJSON(req, res, 200, { user });

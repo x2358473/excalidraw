@@ -7,6 +7,7 @@ import * as auth from "./auth.mjs";
 import { config } from "./config.mjs";
 import { backupTo, db, DB_PATH, now } from "./db.mjs";
 import * as invites from "./invites.mjs";
+import * as store from "./store.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -306,13 +307,15 @@ const listDocs = (url) => {
               (SELECT COUNT(*) FROM elements e
                 WHERE e.doc_id = d.id AND e.is_deleted = 0) AS elements,
               (SELECT COALESCE(SUM(f.bytes), 0) FROM files f
-                WHERE f.doc_id = d.id) AS bytes
+                WHERE f.doc_id = d.id) AS bytes,
+              (SELECT 1 FROM thumbs t WHERE t.doc_id = d.id) AS hasThumb
          FROM docs d JOIN users u ON u.id = d.owner_id
         WHERE (? = '' OR d.name LIKE ? ESCAPE '\\' OR u.email LIKE ? ESCAPE '\\')
         ORDER BY d.updated_at DESC
         LIMIT ? OFFSET ?`,
     )
-    .all(q, pattern, pattern, size, offset);
+    .all(q, pattern, pattern, size, offset)
+    .map((row) => ({ ...row, hasThumb: !!row.hasThumb }));
 
   return { items, total, page, size };
 };
@@ -653,6 +656,7 @@ export const createAdminHandler = ({ HttpError, sendJSON, sendBytes, readJSON })
         authenticated: !!admin,
         actor: admin ? admin.actor : null,
         via: admin ? admin.via : null,
+        appUrl: admin ? config.publicAppUrl || "" : "",
       });
       return;
     }
@@ -672,7 +676,7 @@ export const createAdminHandler = ({ HttpError, sendJSON, sendBytes, readJSON })
       return;
     }
 
-    if (req.method === "GET" && action === "docs") {
+    if (req.method === "GET" && action === "docs" && rest.length === 1) {
       sendJSON(req, res, 200, listDocs(url));
       return;
     }
@@ -802,6 +806,32 @@ export const createAdminHandler = ({ HttpError, sendJSON, sendBytes, readJSON })
         sendJSON(req, res, 200, result);
         return;
       }
+    }
+
+    // /api/admin/docs/:id/thumb
+    if (
+      req.method === "GET" &&
+      rest[0] === "docs" &&
+      rest[1] &&
+      rest[2] === "thumb"
+    ) {
+      const docId = decodeURIComponent(rest[1]);
+      const row = db
+        .prepare("SELECT mime FROM thumbs WHERE doc_id = ?")
+        .get(docId);
+      const bytes = row ? store.readThumb(docId) : null;
+      if (!row || !bytes) {
+        throw new HttpError(404, "not_found", "no thumbnail");
+      }
+      res.writeHead(200, {
+        "Content-Type": row.mime,
+        "Content-Length": bytes.length,
+        "Cache-Control": "private, max-age=60",
+        "Content-Security-Policy": "sandbox; default-src 'none'",
+        "X-Content-Type-Options": "nosniff",
+      });
+      res.end(bytes);
+      return;
     }
 
     // /api/admin/docs/:id

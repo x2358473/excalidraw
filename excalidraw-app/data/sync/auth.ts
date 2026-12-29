@@ -64,3 +64,22 @@ export const logout = async () => {
     setSyncUser(null);
   }
 };
+
+export const logoutAll = async () => {
+  try {
+    await apiFetch<{ ok: boolean; killed: number }>("/auth/logout-all", {
+      method: "POST",
+    });
+  } finally {
+    setSyncUser(null);
+  }
+};
+
+export const changePassword = async (
+  currentPassword: string,
+  newPassword: string,
+) =>
+  apiFetch<{ ok: boolean; revokedSessions: number }>("/auth/password", {
+    method: "POST",
+    body: { currentPassword, newPassword },
+  });

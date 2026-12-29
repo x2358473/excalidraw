@@ -285,6 +285,38 @@ const main = async () => {
   const reopen = await admin.request("POST", "/api/admin/settings", { allowRegistration: true });
   check("settings: reopen registration", reopen.status === 200 && reopen.body?.registration === true, reopen.body);
 
+  // --- docs thumbnail preview ---------------------------------------------
+  const aliceJar = makeJar();
+  const aliceLogin = await aliceJar.request("POST", `${BASE}/auth/login`, {
+    email: "bob@example.com",
+    password: "bobSecret123",
+  });
+  check("docs: user login for thumb test", aliceLogin.status === 200, aliceLogin.status);
+  const createdDoc = await aliceJar.request("POST", `${BASE}/docs`, { name: "Preview Board" });
+  const previewDocId = createdDoc.body?.doc?.id;
+  check("docs: doc created for preview", !!previewDocId, createdDoc.body);
+  const noThumb = await admin.request("GET", `/api/admin/docs/${previewDocId}/thumb`);
+  check("docs: missing thumb -> 404", noThumb.status === 404, noThumb.status);
+  const png =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+  const uploadThumb = await aliceJar.request("POST", `${BASE}/docs/${previewDocId}/thumb`, {
+    dataURL: png,
+  });
+  check("docs: user uploaded thumb", uploadThumb.status === 200, uploadThumb.status);
+  const adminThumb = await admin.request("GET", `/api/admin/docs/${previewDocId}/thumb`);
+  check("docs: admin thumb preview -> 200", adminThumb.status === 200, adminThumb.status);
+  check(
+    "docs: admin thumb CSP sandbox",
+    (adminThumb.headers.get("content-security-policy") || "").includes("sandbox"),
+    adminThumb.headers.get("content-security-policy"),
+  );
+  const docsList = await admin.request("GET", "/api/admin/docs?q=Preview");
+  check(
+    "docs: list exposes hasThumb=true",
+    docsList.body?.items?.some((d) => d.id === previewDocId && d.hasThumb === true),
+    docsList.body?.items,
+  );
+
   // --- backup -------------------------------------------------------------
   const backup = await admin.request("GET", "/api/admin/backup");
   const raw = backup.raw || Buffer.alloc(0);

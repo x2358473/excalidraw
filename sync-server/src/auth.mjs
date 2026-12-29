@@ -76,6 +76,17 @@ export const destroySession = (token) => {
   db.prepare("DELETE FROM sessions WHERE id = ?").run(tokenHash(token));
 };
 
+export const destroyOtherSessions = (userId, keepToken) => {
+  if (keepToken) {
+    return db
+      .prepare("DELETE FROM sessions WHERE user_id = ? AND id != ?")
+      .run(userId, tokenHash(keepToken)).changes;
+  }
+  return db
+    .prepare("DELETE FROM sessions WHERE user_id = ?")
+    .run(userId).changes;
+};
+
 export const sessionUser = (token) => {
   if (!token) {
     return null;

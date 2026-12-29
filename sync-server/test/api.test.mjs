@@ -294,6 +294,65 @@ const run = async () => {
   res = await request("GET", `/docs/${docId}`);
   check("deleted doc gone", res.status === 404, res.status);
 
+  console.log("\n== password change ==");
+  const savedCookieA = cookie;
+  // create a second session for user A so we can confirm it gets revoked
+  res = await request("POST", "/auth/login", {
+    email: "a@example.com",
+    password: "password123",
+  });
+  const otherSessionCookie = cookie;
+  cookie = "";
+  res = await request("POST", "/auth/password", {
+    currentPassword: "password123",
+    newPassword: "newpassword456",
+  });
+  check("password change requires auth", res.status === 401, res.status);
+
+  cookie = savedCookieA;
+  res = await request("POST", "/auth/password", {
+    currentPassword: "wrongpassword",
+    newPassword: "newpassword456",
+  });
+  check("wrong current password -> 401", res.status === 401, res.status);
+
+  res = await request("POST", "/auth/password", {
+    currentPassword: "password123",
+    newPassword: "short",
+  });
+  check("weak new password -> 400", res.status === 400, res.status);
+
+  res = await request("POST", "/auth/password", {
+    currentPassword: "password123",
+    newPassword: "newpassword456",
+  });
+  check(
+    "password change ok and revokes other sessions",
+    res.status === 200 && res.body.revokedSessions >= 1,
+    res.body,
+  );
+
+  // current session remains active
+  res = await request("GET", "/auth/me");
+  check("current session stays alive", res.body.user?.email === "a@example.com", res.body);
+
+  // other session was revoked
+  cookie = otherSessionCookie;
+  res = await request("GET", "/auth/me");
+  check("other session revoked", res.body.user === null, res.body);
+
+  // old password rejected, new password accepted
+  res = await request("POST", "/auth/login", {
+    email: "a@example.com",
+    password: "password123",
+  });
+  check("old password rejected", res.status === 401, res.status);
+  res = await request("POST", "/auth/login", {
+    email: "a@example.com",
+    password: "newpassword456",
+  });
+  check("new password accepted", res.status === 200, res.status);
+
   console.log("\n== logout ==");
   res = await request("POST", "/auth/logout");
   check("logout ok", res.status === 200, res.body);

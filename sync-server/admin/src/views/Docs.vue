@@ -5,11 +5,18 @@ import { api } from "../api";
 import { bytes } from "../format";
 import { formatTime, t } from "../i18n";
 
+const props = defineProps({
+  session: { type: Object, default: () => ({}) },
+});
+
 const rows = ref([]);
 const total = ref(0);
 const loading = ref(false);
 const appUrl = ref("");
+const previewDoc = ref(null);
 const query = reactive({ q: "", page: 1, size: 20 });
+
+const canOpen = (row) => !!appUrl.value && row.owner === props.session?.actor;
 
 const load = async () => {
   loading.value = true;
@@ -35,6 +42,10 @@ const open = (row) => {
     return;
   }
   window.open(`${appUrl.value.replace(/\/$/, "")}/?doc=${encodeURIComponent(row.id)}`, "_blank");
+};
+
+const preview = (row) => {
+  previewDoc.value = row;
 };
 
 const remove = async (row) => {
@@ -100,10 +111,21 @@ onMounted(async () => {
       <el-table-column :label="t('docs.col.updatedAt')" width="180">
         <template #default="{ row }">{{ formatTime(row.updatedAt) }}</template>
       </el-table-column>
-      <el-table-column :label="t('docs.col.actions')" width="150" fixed="right">
+      <el-table-column :label="t('docs.col.actions')" width="210" fixed="right">
         <template #default="{ row }">
-          <el-button text size="small" :disabled="!appUrl" @click="open(row)">{{ t("docs.open") }}</el-button>
-          <el-button text size="small" type="danger" @click="remove(row)">{{ t("docs.delete") }}</el-button>
+          <div class="row-actions">
+            <el-button text size="small" @click="preview(row)">{{ t("docs.preview") }}</el-button>
+            <el-button
+              text
+              size="small"
+              :disabled="!canOpen(row)"
+              :title="!appUrl ? t('docs.open.appUrlMissing') : !canOpen(row) ? t('docs.open.otherOwner') : ''"
+              @click="open(row)"
+            >
+              {{ t("docs.open") }}
+            </el-button>
+            <el-button text size="small" type="danger" @click="remove(row)">{{ t("docs.delete") }}</el-button>
+          </div>
         </template>
       </el-table-column>
     </el-table>
@@ -117,4 +139,29 @@ onMounted(async () => {
       @current-change="load"
     />
   </div>
+
+  <el-dialog
+    :model-value="!!previewDoc"
+    :title="previewDoc ? `${t('docs.preview.title')} · ${previewDoc.name || t('docs.untitled')}` : t('docs.preview.title')"
+    width="560px"
+    @close="previewDoc = null"
+  >
+    <template v-if="previewDoc">
+      <div class="preview-box">
+        <img
+          v-if="previewDoc.hasThumb"
+          :src="api.docThumbUrl(previewDoc.id)"
+          :alt="previewDoc.name || previewDoc.id"
+        />
+        <span v-else class="muted">{{ t("docs.preview.noThumb") }}</span>
+      </div>
+      <div class="preview-meta">
+        <span>{{ t("docs.col.owner") }}: {{ previewDoc.owner }}</span>
+        <span>{{ t("docs.col.rev") }}: {{ previewDoc.rev }}</span>
+        <span>{{ t("docs.col.elements") }}: {{ previewDoc.elements }}</span>
+        <span>{{ t("docs.col.images") }}: {{ bytes(previewDoc.bytes) }}</span>
+        <span>{{ formatTime(previewDoc.updatedAt) }}</span>
+      </div>
+    </template>
+  </el-dialog>
 </template>

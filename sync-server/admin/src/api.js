@@ -71,6 +71,7 @@ export const api = {
   killSessions: (id) => request(`/users/${encodeURIComponent(id)}/logout`, { method: "POST" }),
   deleteUser: (id) => request(`/users/${encodeURIComponent(id)}`, { method: "DELETE" }),
   deleteDoc: (id) => request(`/docs/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  docThumbUrl: (id) => `/api/admin/docs/${encodeURIComponent(id)}/thumb`,
 
   /** Downloading goes through the browser so the cookie is used as-is. */
   backupUrl: "/api/admin/backup",

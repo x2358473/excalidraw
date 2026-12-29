@@ -10,22 +10,44 @@ import {
   DocsDialogHost,
   docsDialogStateAtom,
 } from "../components/DocsDialog";
-import { syncAuthCheckedAtom, syncUserAtom } from "../data/sync/auth";
+import {
+  changePassword,
+  syncAuthCheckedAtom,
+  syncUserAtom,
+} from "../data/sync/auth";
 import { SyncClient } from "../data/sync/SyncClient";
 
 import type { LocalSceneSnapshot } from "../components/DocsDialog";
 import type { DocSummary } from "../data/sync/SyncClient";
 
 const pushSpy = vi.fn().mockResolvedValue(null);
+const pullSpy = vi.fn().mockResolvedValue({
+  doc: { id: "doc-1", name: "Architecture", rev: 3, updatedAt: Date.now() },
+  appState: { viewBackgroundColor: "#ffffff", gridSize: null },
+  elements: [{ id: "el1", isDeleted: false }],
+  files: [],
+});
 const uploadThumbSpy = vi.fn().mockResolvedValue(false);
 const saveFilesSpy = vi.fn().mockResolvedValue({
   savedFiles: new Map(),
   erroredFiles: new Map(),
 });
+const getFilesSpy = vi.fn().mockResolvedValue({
+  loadedFiles: [],
+  erroredFiles: new Map(),
+});
 
 vi.mock("@excalidraw/excalidraw/components/Dialog", () => ({
-  Dialog: ({ children }: { children: React.ReactNode }) => (
-    <div data-testid="dialog">{children}</div>
+  Dialog: ({
+    children,
+    size,
+  }: {
+    children: React.ReactNode;
+    size?: string;
+  }) => (
+    <div data-testid="dialog" data-size={size}>
+      {children}
+    </div>
   ),
 }));
 
@@ -36,12 +58,15 @@ vi.mock("../data/sync/auth", async () => {
   return {
     ...actual,
     refreshSession: vi.fn().mockResolvedValue(null),
+    changePassword: vi.fn().mockResolvedValue({ ok: true, revokedSessions: 0 }),
+    logoutAll: vi.fn().mockResolvedValue(undefined),
   };
 });
 
 vi.mock("../data/sync/SyncFileManager", () => ({
   SyncFileManager: class {
     saveFiles = saveFilesSpy;
+    getFiles = getFilesSpy;
   },
 }));
 
@@ -65,6 +90,7 @@ vi.mock("../data/sync/SyncClient", () => {
       static thumbUrl = thumbUrl;
 
       push = pushSpy;
+      pull = pullSpy;
       uploadThumbnail = uploadThumbSpy;
     },
   };
@@ -115,6 +141,15 @@ const clickButtonByText = (container: HTMLElement, text: string) => {
   fireEvent.click(btn);
 };
 
+const openCardMenu = (container: HTMLElement, index = 0) => {
+  const buttons = container.querySelectorAll(".DocsDialog__moreBtn");
+  const btn = buttons[index] as HTMLButtonElement | undefined;
+  if (!btn) {
+    throw new Error(`Menu button at index ${index} not found`);
+  }
+  fireEvent.click(btn);
+};
+
 describe("DocsDialogHost invite flow", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -133,6 +168,12 @@ describe("DocsDialogHost invite flow", () => {
     await waitFor(() => {
       expect(appJotaiStore.get(docsDialogStateAtom)).toBe(true);
     });
+
+    expect(
+      container
+        .querySelector('[data-testid="dialog"]')
+        ?.getAttribute("data-size"),
+    ).toBe("small");
 
     const inviteInput = container.querySelector(
       'input[type="text"]',
@@ -166,7 +207,7 @@ describe("DocsDialogHost invite flow", () => {
   });
 });
 
-describe("DocsDialog P1 flows", () => {
+describe("DocsDialog P1 & P2 flows", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(SyncClient.list).mockResolvedValue([sampleDoc()]);
@@ -186,7 +227,7 @@ describe("DocsDialog P1 flows", () => {
     });
   });
 
-  it("renames a board inline without calling window.prompt", async () => {
+  it("renames a board inline via card overflow menu without window.prompt", async () => {
     const promptSpy = vi.spyOn(window, "prompt");
     const onDocRenamed = vi.fn();
     const { container } = renderSignedInDialog({ onDocRenamed });
@@ -195,6 +236,14 @@ describe("DocsDialog P1 flows", () => {
       expect(container.textContent).toContain("Architecture");
     });
 
+    expect(container.textContent).toContain("me@example.com");
+    expect(
+      container
+        .querySelector('[data-testid="dialog"]')
+        ?.getAttribute("data-size"),
+    ).toBe("wide");
+
+    openCardMenu(container);
     clickButtonByText(container, "Rename");
 
     const input = container.querySelector(
@@ -219,12 +268,14 @@ describe("DocsDialog P1 flows", () => {
       expect(container.textContent).toContain("Architecture");
     });
 
+    openCardMenu(container);
     clickButtonByText(container, "Delete");
     expect(container.textContent).toContain("Delete?");
 
     clickButtonByText(container, "Cancel");
     expect(SyncClient.remove).not.toHaveBeenCalled();
 
+    openCardMenu(container);
     clickButtonByText(container, "Delete");
     clickButtonByText(container, "Confirm");
 
@@ -262,7 +313,7 @@ describe("DocsDialog P1 flows", () => {
     expect(saveFilesSpy).toHaveBeenCalledTimes(1);
   });
 
-  it("opens version history and restores via inline confirmation", async () => {
+  it("opens version history from menu and restores via inline confirmation", async () => {
     const onSyncNow = vi.fn().mockResolvedValue(undefined);
     const onToast = vi.fn();
     const onClose = vi.fn();
@@ -278,6 +329,7 @@ describe("DocsDialog P1 flows", () => {
       expect(container.textContent).toContain("Architecture");
     });
 
+    openCardMenu(container);
     clickButtonByText(container, "History");
 
     await waitFor(() => {
@@ -295,5 +347,86 @@ describe("DocsDialog P1 flows", () => {
     });
     expect(onToast).toHaveBeenCalledWith("Restored to revision #1");
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("sorts boards by name and updated time", async () => {
+    vi.mocked(SyncClient.list).mockResolvedValue([
+      sampleDoc({ id: "a", name: "Zeta", updatedAt: 200 }),
+      sampleDoc({ id: "b", name: "Alpha", updatedAt: 100 }),
+    ]);
+
+    const { container } = renderSignedInDialog();
+    await waitFor(() => {
+      expect(container.textContent).toContain("Zeta");
+    });
+
+    const titles = () =>
+      Array.from(container.querySelectorAll(".DocsDialog__cardTitle")).map(
+        (el) => el.textContent,
+      );
+
+    expect(titles()).toEqual(["Zeta", "Alpha"]);
+
+    const select = container.querySelector(
+      ".DocsDialog__sort",
+    ) as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: "name" } });
+    expect(titles()).toEqual(["Alpha", "Zeta"]);
+  });
+
+  it("duplicates a board from the card overflow menu", async () => {
+    const onToast = vi.fn();
+    const { container } = renderSignedInDialog({ onToast });
+
+    await waitFor(() => {
+      expect(container.textContent).toContain("Architecture");
+    });
+
+    openCardMenu(container);
+    clickButtonByText(container, "Duplicate");
+
+    await waitFor(() => {
+      expect(SyncClient.create).toHaveBeenCalledWith("Architecture (copy)");
+      expect(pullSpy).toHaveBeenCalledWith(0);
+      expect(pushSpy).toHaveBeenCalledTimes(1);
+    });
+    expect(onToast).toHaveBeenCalledWith("Board duplicated");
+  });
+
+  it("validates mismatch and submits password change", async () => {
+    const onToast = vi.fn();
+    const { container } = renderSignedInDialog({ onToast });
+
+    await waitFor(() => {
+      expect(container.textContent).toContain("Change password");
+    });
+
+    clickButtonByText(container, "Change password");
+
+    const inputs = container.querySelectorAll(
+      'input[type="password"]',
+    ) as NodeListOf<HTMLInputElement>;
+    expect(inputs.length).toBe(3);
+
+    fireEvent.change(inputs[0], { target: { value: "oldpassword1" } });
+    fireEvent.change(inputs[1], { target: { value: "newpassword2" } });
+    fireEvent.change(inputs[2], { target: { value: "mismatch123" } });
+    fireEvent.submit(container.querySelector("form")!);
+
+    expect(container.textContent).toContain("don't match");
+    expect(changePassword).not.toHaveBeenCalled();
+
+    fireEvent.change(inputs[2], { target: { value: "newpassword2" } });
+    fireEvent.submit(container.querySelector("form")!);
+
+    await waitFor(() => {
+      expect(changePassword).toHaveBeenCalledWith(
+        "oldpassword1",
+        "newpassword2",
+      );
+    });
+    expect(onToast).toHaveBeenCalledWith(
+      "Password updated; other devices signed out",
+    );
   });
 });

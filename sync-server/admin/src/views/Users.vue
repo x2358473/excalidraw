@@ -167,7 +167,7 @@ onMounted(load);
       <el-table-column :label="t('users.col.lastSeen')" width="150" show-overflow-tooltip>
         <template #default="{ row }">{{ formatTime(row.lastSeen, t("users.never")) }}</template>
       </el-table-column>
-      <el-table-column :label="t('users.col.actions')" min-width="420" fixed="right">
+      <el-table-column :label="t('users.col.actions')" min-width="280" fixed="right">
         <template #default="{ row }">
           <div class="row-actions">
             <el-button text size="small" @click="resetPassword(row)">{{ t("users.reset") }}</el-button>

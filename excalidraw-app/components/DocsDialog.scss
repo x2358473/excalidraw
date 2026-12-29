@@ -26,6 +26,40 @@
     flex-direction: column;
     gap: 0.75rem;
     max-width: 22rem;
+    width: 100%;
+    margin: 0 auto;
+    padding: 0.5rem 0;
+  }
+
+  &__subtitle {
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    opacity: 0.7;
+    margin-top: -0.35rem;
+  }
+
+  &__accountBar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    padding-bottom: 0.65rem;
+    border-bottom: 1px solid var(--button-gray-2, #e9ecef);
+  }
+
+  &__accountEmail {
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: var(--text-primary-color);
+    opacity: 0.85;
+  }
+
+  &__accountActions {
+    display: flex;
+    align-items: center;
+    gap: 0.85rem;
+    flex-wrap: wrap;
   }
 
   &__sectionTitle {
@@ -149,6 +183,17 @@
     font-size: 0.875rem;
   }
 
+  &__sort {
+    height: 2.25rem;
+    padding: 0 0.6rem;
+    border-radius: var(--border-radius-md, 0.375rem);
+    border: 1px solid var(--input-border-color, #ced4da);
+    background: var(--island-bg-color, #fff);
+    color: var(--text-primary-color);
+    font-size: 0.8125rem;
+    cursor: pointer;
+  }
+
   &__grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
@@ -159,11 +204,12 @@
   }
 
   &__card {
+    position: relative;
     display: flex;
     flex-direction: column;
     border: 1px solid var(--button-gray-2, #e9ecef);
     border-radius: 0.5rem;
-    overflow: hidden;
+    overflow: visible;
     background: var(--island-bg-color, #fff);
 
     &--active {
@@ -210,7 +256,11 @@
     background: var(--button-gray-1, #f5f5f5);
 
     &--empty {
-      display: block;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--icon-fill-color, #868e96);
+      opacity: 0.45;
     }
   }
 
@@ -225,6 +275,85 @@
   &__cardMeta {
     font-size: 0.75rem;
     opacity: 0.64;
+  }
+
+  &__cardFooter {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.35rem;
+    padding: 0 0.5rem 0.5rem;
+  }
+
+  &__cardInfo {
+    min-width: 0;
+    flex: 1;
+  }
+
+  &__menuWrap {
+    position: relative;
+    flex: 0 0 auto;
+  }
+
+  &__moreBtn {
+    width: 1.75rem;
+    height: 1.75rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    border-radius: 0.375rem;
+    background: transparent;
+    color: var(--text-primary-color);
+    font-size: 1.125rem;
+    line-height: 1;
+    cursor: pointer;
+    opacity: 0.7;
+
+    &:hover {
+      background: var(--button-gray-1, #f1f3f5);
+      opacity: 1;
+    }
+  }
+
+  &__menu {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 0.25rem);
+    min-width: 7.5rem;
+    display: flex;
+    flex-direction: column;
+    padding: 0.25rem;
+    border-radius: 0.5rem;
+    border: 1px solid var(--button-gray-2, #e9ecef);
+    background: var(--island-bg-color, #fff);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+    z-index: 20;
+
+    button {
+      border: none;
+      background: none;
+      border-radius: 0.3rem;
+      padding: 0.35rem 0.6rem;
+      font-size: 0.75rem;
+      text-align: left;
+      color: var(--text-primary-color);
+      cursor: pointer;
+      white-space: nowrap;
+
+      &:hover:not(:disabled) {
+        background: var(--button-gray-1, #f1f3f5);
+      }
+
+      &:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+    }
+  }
+
+  &__menuDanger {
+    color: var(--color-danger, #e03131) !important;
   }
 
   &__cardActions {
