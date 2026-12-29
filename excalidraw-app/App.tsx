@@ -1,6 +1,7 @@
 import {
   Excalidraw,
   LiveCollaborationTrigger,
+  Region,
   TTDDialogTrigger,
   CaptureUpdateAction,
   reconcileElements,
@@ -10,10 +11,8 @@ import {
 } from "@excalidraw/excalidraw";
 import { trackEvent } from "@excalidraw/excalidraw/analytics";
 import { getDefaultAppState } from "@excalidraw/excalidraw/appState";
-import {
-  CommandPalette,
-  DEFAULT_CATEGORIES,
-} from "@excalidraw/excalidraw/components/CommandPalette/CommandPalette";
+import { CommandPalette } from "@excalidraw/excalidraw/components/CommandPalette/CommandPalette";
+import { DEFAULT_CATEGORIES } from "@excalidraw/excalidraw/components/CommandPalette/categories";
 import { ErrorDialog } from "@excalidraw/excalidraw/components/ErrorDialog";
 import { OverwriteConfirmDialog } from "@excalidraw/excalidraw/components/OverwriteConfirm/OverwriteConfirm";
 import { openConfirmModal } from "@excalidraw/excalidraw/components/OverwriteConfirm/OverwriteConfirmState";
@@ -132,6 +131,7 @@ import DebugCanvas, {
 } from "./components/DebugCanvas";
 import { useSimulatedCollaborators } from "./debugCollaborators";
 import { AIComponents } from "./components/AI";
+import { fontProviders } from "./data/googleFonts";
 
 import "./index.scss";
 
@@ -616,6 +616,13 @@ const ExcalidrawWrapper = () => {
           setLangCode(getPreferredLanguage());
           excalidrawAPI.updateScene({
             ...localDataState,
+            // a text edit goes on through the sync: its editor takes the
+            // synced text, or closes if the text is gone
+            appState: localDataState.appState && {
+              ...localDataState.appState,
+              editingTextElement:
+                excalidrawAPI.getAppState().editingTextElement,
+            },
             captureUpdate: CaptureUpdateAction.NEVER,
           });
           LibraryIndexedDBAdapter.load().then((data) => {
@@ -943,6 +950,7 @@ const ExcalidrawWrapper = () => {
       })}
     >
       <Excalidraw
+        fontProviders={fontProviders}
         viewportStatusFrame={viewportStatusFrame}
         userToFollow={userToFollow}
         onChange={onChange}
@@ -965,47 +973,6 @@ const ExcalidrawWrapper = () => {
         autoFocus={true}
         theme={editorTheme}
         onThemeChange={setAppTheme}
-        renderTopRightUI={(isMobile) => {
-          if (isMobile) {
-            // no room for the board name on mobile — the dot still opens the
-            // boards dialog, and the main menu has the same entry
-            return (
-              <div className="excalidraw-ui-top-right">
-                <SyncBadge
-                  state={docSync.state}
-                  docName={docSync.docName}
-                  onOpen={() => setDocsDialogOpen(true)}
-                  compact
-                />
-              </div>
-            );
-          }
-
-          return (
-            <div className="excalidraw-ui-top-right">
-              <SyncBadge
-                state={docSync.state}
-                docName={docSync.docName}
-                onOpen={() => setDocsDialogOpen(true)}
-              />
-
-              {collabAPI && isCollabAvailable && (
-                <>
-                  {collabError.message && (
-                    <CollabError collabError={collabError} />
-                  )}
-                  <LiveCollaborationTrigger
-                    isCollaborating={isCollaborating}
-                    onSelect={() =>
-                      setShareDialogState({ isOpen: true, type: "share" })
-                    }
-                    editorInterface={editorInterface}
-                  />
-                </>
-              )}
-            </div>
-          );
-        }}
         onLinkOpen={(element, event) => {
           if (element.link && isElementLink(element.link)) {
             event.preventDefault();
@@ -1017,6 +984,39 @@ const ExcalidrawWrapper = () => {
           }
         }}
       >
+        <Region area="top-right">
+          <Region.Item collapse="render" priority={5}>
+            {({ collapsed }) => (
+              <SyncBadge
+                state={docSync.state}
+                docName={docSync.docName}
+                onOpen={() => setDocsDialogOpen(true)}
+                compact={collapsed || editorInterface.formFactor === "phone"}
+              />
+            )}
+          </Region.Item>
+          {collabAPI && isCollabAvailable && (
+            <>
+              {collabError.message && (
+                <Region.Item mobile="hide">
+                  <CollabError collabError={collabError} />
+                </Region.Item>
+              )}
+              <Region.Item collapse="render" priority={10} mobile="hide">
+                {({ collapsed }) => (
+                  <LiveCollaborationTrigger
+                    isCollaborating={isCollaborating}
+                    onSelect={() =>
+                      setShareDialogState({ isOpen: true, type: "share" })
+                    }
+                    editorInterface={editorInterface}
+                    iconOnly={collapsed}
+                  />
+                )}
+              </Region.Item>
+            </>
+          )}
+        </Region>
         <AppMainMenu
           onCollabDialogOpen={onCollabDialogOpen}
           onBoardsOpen={() => setDocsDialogOpen(true)}

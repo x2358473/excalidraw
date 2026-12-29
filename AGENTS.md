@@ -3,6 +3,24 @@
 - For new DOM/browser API usage, use `app.ownerDocument` and `app.ownerWindow` instead of globals; without `app`, derive them from the mounted node's `ownerDocument` and its `defaultView`.
 - When overriding properties of an existing type, prefer `Merge<Base, Overrides>` from `@excalidraw/common/utility-types` over `Omit<Base, keyof Overrides> & Overrides`.
 
+# Crowdin (translations)
+
+Crowdin is the source of truth for `packages/excalidraw/locales/*.json` (except `en.json`). The GitHub integration reads `en.json` from `master` (Crowdin branch `master`, hence `-b master` on every CLI command) and pushes translations to `l10n_master`; edits committed straight to locale files are overwritten on its next sync.
+
+Workflow for changing translations:
+
+1. Check out `l10n_master` and pull. Older locale files would be imported as extra translations and can override translators' newer fixes.
+2. Edit the locale JSON files; keep `{{placeholders}}` and tags intact.
+3. Upload each edited language: `crowdin upload translations -b master -l <lang> --import-eq-suggestions --preserve-hierarchy`.
+   - `--preserve-hierarchy` is required: without it the CLI looks for `en.json` at the root of the Crowdin branch and fails ("Source file … does not exist"), even though `--dryrun` passes.
+   - `-l` takes one language (repeated flags keep only the last); without it, every language is uploaded.
+   - `--import-eq-suggestions` keeps translations identical to the English source (key names like `Ctrl`, `Tab`, product names); otherwise Crowdin skips them as untranslated.
+   - Uploads land as unapproved suggestions. A string with an approved translation keeps exporting the approved one, so changing an approved translation also needs an approval (Crowdin editor, or the API: add the translation, then `POST /approvals`).
+4. Sync back: `crowdin download -b master` in the same checkout. The output matches the integration's files byte for byte, so its next sync finds nothing to push.
+5. Check `git diff`: the edited files should match your edits exactly (a mismatch means Crowdin still exports another translation). Commit and push to `l10n_master`; CI recomputes `percentages.json`.
+
+---
+
 仓库背景、架构、同步语义、测试矩阵与迭代流程见 [`DEVELOPMENT.md`](./DEVELOPMENT.md)；本节只放硬约束。
 
 ## sync-server（本仓库额外添加的账号同步后端）
@@ -27,5 +45,5 @@
 - 环境变量 `VITE_APP_PLUS_LP` / `VITE_APP_PLUS_APP` / `VITE_APP_PLUS_EXPORT_PUBLIC_KEY` 已从 `.env.*` 与 `vite-env.d.ts` 移除，不要再引入。
 - 上游 `packages/excalidraw/locales/*.json` 里仍有 `overwriteConfirm.action.excalidrawPlus.*` 等键，只是文案残留，不会渲染 —— 保留以免触发 Crowdin 同步冲突。
 - 同步 UI 文案（角标/欢迎屏/侧栏空态/画板弹窗）在 `excalidraw-app/data/sync/strings.ts`，只做了 zh/en 两套，**不进 `packages/excalidraw/locales`**；新增文案要在这里加（`SYNC_STRING_KEYS` 必须与两份字典同步），改完同步 `en` 与 `zh`。
-- 同步 UI 的入口是 `excalidraw-app/components/SyncBadge.tsx`：桌面显示「画板名 + 状态短语」，移动端（`renderTopRightUI(true)`）用 `compact` 只显示状态圆点（`aria-label` 带名字），点击都打开 `DocsDialog`。`excalidraw-app/tests/strings.test.ts` 与 `SyncBadge.test.tsx` 覆盖文案字典与角标各状态。
+- 同步 UI 的入口是 `excalidraw-app/components/SyncBadge.tsx`：桌面在 `<Region area="top-right">` 里显示「画板名 + 状态短语」，空间不足（`collapsed`）或移动端（`editorInterface.formFactor === "phone"`）用 `compact` 只显示状态圆点（`aria-label` 带名字），点击都打开 `DocsDialog`。`excalidraw-app/tests/strings.test.ts` 与 `SyncBadge.test.tsx` 覆盖文案字典与角标各状态。
 - 防回退：`excalidraw-app/tests/no-plus-surfaces.test.ts` 静态扫描 `excalidraw-app/` 与 `packages/` 下的 `.ts/.tsx/.scss/.css/.html`（跳过 `node_modules`/`dist`/`locales`），出现 `Excalidraw+`、`plus.excalidraw.com`、`VITE_APP_PLUS_*`、plus 组件名、`excplus-auth` 或 `excplus-autoredirect` 即失败（`application/vnd.excalidraw+json` 这个 MIME 已放行）。合并上游后先跑它。

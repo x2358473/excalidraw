@@ -116,8 +116,8 @@ excalidraw-app/
 
 ```powershell
 cd E:\gitea\excalidraw
-yarn install --frozen-lockfile          # 约 5 分钟
-yarn build:packages                     # common → element → excalidraw，约 90s
+pnpm install --frozen-lockfile          # 约 5 分钟
+pnpm build:packages                     # common → element → excalidraw，约 90s
 node sync-server/src/server.mjs         # 另开窗口：3002
 cd excalidraw-app; node ..\node_modules\vite\bin\vite.js --port 3001 --strictPort
 ```
@@ -158,13 +158,13 @@ npm install --ignore-scripts                       # 绕开 postinstall 的 spaw
 
 | 命令 | 覆盖 | 现状 |
 | --- | --- | --- |
-| `node node_modules\typescript\bin\tsc` | 全项目类型检查（= `yarn test:typecheck`） | 0 错误 |
+| `node node_modules\typescript\bin\tsc` | 全项目类型检查（= `pnpm test:typecheck`） | 0 错误 |
 | `node node_modules\eslint\bin\eslint.js --max-warnings=0 excalidraw-app packages/excalidraw` | lint（仓库门禁要求 0 warning） | 0 |
 | `node node_modules\prettier\bin-prettier.js --check "excalidraw-app/**/*.{ts,tsx,scss}"` | 格式 | clean |
 | `node node_modules\vitest\vitest.mjs run excalidraw-app` | 前端 app 侧（文案字典、角标、plus 防回退） | 全绿 |
 | `node sync-server/test/api.test.mjs` 等 8 个 | 后端接口 / 收敛 / 管理台三种鉴权 / SPA 托管 / 参数四处同步 / **邀请码**（`invites.test.mjs`） | 全绿（`config.test.mjs` 见上节沙箱坑） |
 | `npm --prefix sync-server/admin test` | 管理台 48 项（i18n/format/api/登录/用户页/邀请码页） | 全绿 |
-| `yarn build:app` | 生产构建（含 `tsc` 之外的类型剥离） | 通过 |
+| `pnpm build:app` | 生产构建（含 `tsc` 之外的类型剥离） | 通过 |
 
 **已知的既有失败（不是我们引入的）**：全量 `vitest run` 里 `packages/excalidraw/components/DefaultSidebar.test.tsx`(7) 与 `Sidebar/Sidebar.test.tsx`(3) 失败，原因是 `packages/excalidraw/components/hoc/withInternalFallback.tsx:18` 的 `useTunnels()` 返回 `undefined`（该 commit 自带）；`packages/element/tests/fractionalIndex.test.ts` 在并行负载下偶发超时，单跑通过。
 
@@ -285,7 +285,7 @@ docker compose up -d --build
 docker build -f sync-server/Dockerfile -t excalidraw:local .
 ```
 
-三个阶段：`web`（node:24 + yarn，`build:packages && build:app`）→ `admin`（`npm ci && npm run build`）→ 运行时（只拷产物，零依赖）。
+三个阶段：`web`（node:24 + pnpm，`build:packages && build:app`）→ `admin`（`npm ci && npm run build`）→ 运行时（只拷产物，零依赖）。
 
 **只想要后端**：`SYNC_WEB_DIR=`（空）→ `/` 不再托管前端，`/api` 与 `/admin` 照旧，前端交给 CDN/别的容器——但必须同源。
 
@@ -306,7 +306,7 @@ docker build -f sync-server/Dockerfile -t excalidraw:local .
 podman 与 docker 的三处差异（命令见 `sync-server/README.md` §3.1）：
 
 1. buildah **丢弃 `HEALTHCHECK`**（`podman image inspect` 的 `Config.Healthcheck` 是 `null`）→ `docker-compose.yml` 里另写了一份 `healthcheck:`；裸 `podman run` 用 `--health-cmd`。
-2. 构建上下文必须**同时**带 `.env.development` 与 `.env.production`：`scripts/buildPackage.js` 两个都解析，缺一个 `yarn build:packages` 直接 `ENOENT … /.env.development`。
+2. 构建上下文必须**同时**带 `.env.development` 与 `.env.production`：`scripts/buildPackage.js` 两个都解析，缺一个 `pnpm build:packages` 直接 `ENOENT … /.env.development`。
 3. Windows 下发布端口在 `localhost` 不通（Windows 侧只有 `wslrelay.exe` 监听 `[::1]`，curl 拿到空响应），要用 `podman machine ssh "ip -4 -o addr show eth0 …"` 得到的机器 IP；Linux / 真实反代不受影响。
 
 ---

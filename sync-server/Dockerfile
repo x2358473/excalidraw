@@ -40,14 +40,17 @@ ARG NPM_REGISTRY
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 WORKDIR /repo
 
-RUN corepack enable && corepack prepare yarn@1.22.22 --activate \
- && yarn config set registry "${NPM_REGISTRY}"
+RUN corepack enable && corepack prepare pnpm@11.28.12 --activate
 
 # dependency layer: manifests first so source edits don't refetch node_modules
-COPY package.json yarn.lock ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/ ./packages/
 COPY excalidraw-app/package.json ./excalidraw-app/package.json
-RUN yarn install --frozen-lockfile --network-timeout 600000 --ignore-engines
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
+    pnpm config set registry "${NPM_REGISTRY}" \
+ && pnpm install --frozen-lockfile \
+    --store-dir /pnpm/store --package-import-method copy \
+    --config.fetch-timeout=600000
 
 # build layer
 # packages/excalidraw/env.cjs reads BOTH .env files at build time (buildPackage.js
@@ -56,7 +59,7 @@ COPY tsconfig.json .env.development .env.production ./
 COPY scripts/ ./scripts/
 COPY public/ ./public/
 COPY excalidraw-app/ ./excalidraw-app/
-RUN yarn build:packages && yarn build:app
+RUN pnpm build:packages && pnpm build:app
 
 
 # ---------------------------------------------------------------------------

@@ -10,8 +10,6 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import YAML from "yaml";
-
 const ROOT = path.join(import.meta.dirname, "..");
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 
@@ -42,8 +40,35 @@ const serverVars = [
 check("server reads a reasonable number of SYNC_* vars", serverVars.length >= 30, serverVars.length);
 
 // 2. compose passes them into the container
-const compose = YAML.parse(composeSrc);
-const composeEnv = Object.keys(compose.services.sync.environment);
+// Zero-dependency extraction of keys under `services.sync.environment:`
+const parseComposeEnvKeys = (yml) => {
+  const keys = [];
+  let inEnv = false;
+  let envIndent = -1;
+  for (const raw of yml.split(/\r?\n/)) {
+    if (!raw.trim() || raw.trimStart().startsWith("#")) {
+      continue;
+    }
+    const indent = raw.search(/\S/);
+    const trimmed = raw.trim();
+    if (!inEnv) {
+      if (trimmed === "environment:") {
+        inEnv = true;
+        envIndent = indent;
+      }
+      continue;
+    }
+    if (indent <= envIndent) {
+      break;
+    }
+    const m = trimmed.match(/^([A-Z0-9_]+):/);
+    if (m) {
+      keys.push(m[1]);
+    }
+  }
+  return keys;
+};
+const composeEnv = parseComposeEnvKeys(composeSrc);
 const missingInCompose = serverVars.filter((k) => !composeEnv.includes(k));
 check("every SYNC_* is listed in docker-compose environment", missingInCompose.length === 0, missingInCompose);
 
