@@ -8,6 +8,9 @@ import React, {
   useState,
 } from "react";
 
+import type { AppState, BinaryFiles } from "@excalidraw/excalidraw/types";
+import type { OrderedExcalidrawElement } from "@excalidraw/element/types";
+
 import { atom, useAtom, useAtomValue } from "../app-jotai";
 import {
   clearInviteFromLocation,
@@ -25,11 +28,18 @@ import {
   syncUserAtom,
 } from "../data/sync/auth";
 import { SyncClient } from "../data/sync/SyncClient";
+import { SyncFileManager } from "../data/sync/SyncFileManager";
 import { syncString, syncTimeAgo } from "../data/sync/strings";
 
 import "./DocsDialog.scss";
 
 import type { DocSummary } from "../data/sync/SyncClient";
+
+export type LocalSceneSnapshot = {
+  elements: readonly OrderedExcalidrawElement[];
+  appState: AppState;
+  files: BinaryFiles;
+};
 
 export const docsDialogStateAtom = atom(false);
 
@@ -196,20 +206,168 @@ const AuthForm: React.FC<{ onDone: () => void }> = ({ onDone }) => {
 };
 
 // ---------------------------------------------------------------------------
+// version history sub-view
+// ---------------------------------------------------------------------------
+const HistoryView: React.FC<{
+  doc: DocSummary;
+  isCurrent: boolean;
+  onBack: () => void;
+  onClose: () => void;
+  onSyncNow?: (options?: { full?: boolean; force?: boolean }) => Promise<void>;
+  onToast?: (message: string) => void;
+}> = ({ doc, isCurrent, onBack, onClose, onSyncNow, onToast }) => {
+  const { langCode } = useI18n();
+  const [revs, setRevs] = useState<Array<{
+    rev: number;
+    createdAt: number;
+  }> | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [confirmRev, setConfirmRev] = useState<number | null>(null);
+  const [restoringRev, setRestoringRev] = useState<number | null>(null);
+
+  const loadRevs = useCallback(async () => {
+    try {
+      const list = await SyncClient.revisions(doc.id);
+      setRevs(list);
+      setError(null);
+    } catch (caught: any) {
+      setError(caught?.message || syncString(langCode, "loadFailed"));
+    }
+  }, [doc.id, langCode]);
+
+  useEffect(() => {
+    void loadRevs();
+  }, [loadRevs]);
+
+  const doRestore = async (rev: number) => {
+    setRestoringRev(rev);
+    setError(null);
+    try {
+      await SyncClient.restore(doc.id, rev);
+      setConfirmRev(null);
+      if (isCurrent && onSyncNow) {
+        await onSyncNow({ full: true, force: true });
+        onToast?.(syncString(langCode, "restoredToast", rev));
+        onClose();
+        return;
+      }
+      onToast?.(syncString(langCode, "restoredToast", rev));
+      await loadRevs();
+    } catch (caught: any) {
+      setError(caught?.message || syncString(langCode, "restoreFailed"));
+    } finally {
+      setRestoringRev(null);
+    }
+  };
+
+  return (
+    <div className="DocsDialog__history">
+      <div className="DocsDialog__historyHeader">
+        <button type="button" className="DocsDialog__link" onClick={onBack}>
+          {syncString(langCode, "backToBoards")}
+        </button>
+        <div className="DocsDialog__sectionTitle">
+          {syncString(langCode, "historyTitle", doc.name)}
+        </div>
+      </div>
+
+      {error && <div className="DocsDialog__error">{error}</div>}
+
+      {revs === null && !error && (
+        <div className="DocsDialog__hint">
+          {syncString(langCode, "loading")}
+        </div>
+      )}
+
+      {revs?.length === 0 && (
+        <div className="DocsDialog__hint">
+          {syncString(langCode, "historyEmpty")}
+        </div>
+      )}
+
+      {revs && revs.length > 0 && (
+        <div className="DocsDialog__revList">
+          {revs.map((item) => (
+            <div key={item.rev} className="DocsDialog__revRow">
+              <div className="DocsDialog__revMeta">
+                <strong>{syncString(langCode, "revLabel", item.rev)}</strong>
+                <span>
+                  {new Date(item.createdAt).toLocaleString()} ·{" "}
+                  {syncTimeAgo(langCode, item.createdAt)}
+                </span>
+              </div>
+              {confirmRev === item.rev ? (
+                <div className="DocsDialog__confirmRow">
+                  <span>{syncString(langCode, "confirmRestore")}</span>
+                  <button
+                    type="button"
+                    className="DocsDialog__dangerBtn"
+                    disabled={restoringRev !== null}
+                    onClick={() => void doRestore(item.rev)}
+                  >
+                    {restoringRev === item.rev
+                      ? syncString(langCode, "restoring")
+                      : syncString(langCode, "confirm")}
+                  </button>
+                  <button
+                    type="button"
+                    className="DocsDialog__link"
+                    disabled={restoringRev !== null}
+                    onClick={() => setConfirmRev(null)}
+                  >
+                    {syncString(langCode, "cancel")}
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="DocsDialog__secondary"
+                  disabled={restoringRev !== null}
+                  onClick={() => setConfirmRev(item.rev)}
+                >
+                  {syncString(langCode, "restore")}
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
 // document list
 // ---------------------------------------------------------------------------
 const DocList: React.FC<{
   onClose: () => void;
   currentDocId: string | null;
   onDocRenamed?: (docId: string, name: string) => void;
-}> = ({ onClose, currentDocId, onDocRenamed }) => {
+  getLocalScene?: () => LocalSceneSnapshot | null;
+  onSyncNow?: (options?: { full?: boolean; force?: boolean }) => Promise<void>;
+  onToast?: (message: string) => void;
+}> = ({
+  onClose,
+  currentDocId,
+  onDocRenamed,
+  getLocalScene,
+  onSyncNow,
+  onToast,
+}) => {
   const { langCode } = useI18n();
   const user = useAtomValue(syncUserAtom);
   const [docs, setDocs] = useState<DocSummary[] | null>(null);
   const [query, setQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [historyDoc, setHistoryDoc] = useState<DocSummary | null>(null);
   const searchRef = useRef(0);
+
+  const localScene = currentDocId === null ? getLocalScene?.() ?? null : null;
 
   const load = useCallback(
     async (search: string) => {
@@ -257,26 +415,80 @@ const DocList: React.FC<{
     }
   };
 
-  const renameDoc = async (doc: DocSummary) => {
-    const name = window.prompt(syncString(langCode, "renamePrompt"), doc.name);
-    if (!name || name === doc.name) {
+  const migrateLocalBoard = async () => {
+    if (!localScene) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const doc = await SyncClient.create(
+        syncString(
+          langCode,
+          "defaultBoardName",
+          new Date().toLocaleDateString(),
+        ),
+      );
+      const client = new SyncClient(doc.id);
+      await client.push(localScene.elements, localScene.appState);
+      await new SyncFileManager(doc.id).saveFiles({
+        elements: localScene.elements,
+        files: localScene.files,
+      });
+      await client
+        .uploadThumbnail(
+          localScene.elements,
+          localScene.appState,
+          localScene.files,
+        )
+        .catch(() => undefined);
+      window.location.href = docUrl(doc.id);
+    } catch (caught: any) {
+      setError(caught?.message || syncString(langCode, "createFailed"));
+      setBusy(false);
+    }
+  };
+
+  const triggerSyncNow = async () => {
+    if (!onSyncNow || syncing) {
+      return;
+    }
+    setSyncing(true);
+    try {
+      await onSyncNow({ force: true });
+      onToast?.(syncString(langCode, "syncDoneToast"));
+      await load(query.trim());
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const startRename = (doc: DocSummary) => {
+    setDeletingId(null);
+    setRenamingId(doc.id);
+    setRenameValue(doc.name);
+  };
+
+  const submitRename = async (doc: DocSummary) => {
+    const trimmed = renameValue.trim();
+    if (!trimmed || trimmed === doc.name) {
+      setRenamingId(null);
       return;
     }
     try {
-      await SyncClient.rename(doc.id, name);
-      onDocRenamed?.(doc.id, name);
+      await SyncClient.rename(doc.id, trimmed);
+      onDocRenamed?.(doc.id, trimmed);
+      setRenamingId(null);
       await load(query.trim());
     } catch (caught: any) {
       setError(caught?.message || syncString(langCode, "renameFailed"));
     }
   };
 
-  const removeDoc = async (doc: DocSummary) => {
-    if (!window.confirm(syncString(langCode, "deleteConfirm", doc.name))) {
-      return;
-    }
+  const confirmRemove = async (doc: DocSummary) => {
     try {
       await SyncClient.remove(doc.id);
+      setDeletingId(null);
       if (doc.id === currentDocId) {
         window.location.href = docUrl(null);
         return;
@@ -287,16 +499,49 @@ const DocList: React.FC<{
     }
   };
 
+  if (historyDoc) {
+    return (
+      <HistoryView
+        doc={historyDoc}
+        isCurrent={historyDoc.id === currentDocId}
+        onBack={() => setHistoryDoc(null)}
+        onClose={onClose}
+        onSyncNow={onSyncNow}
+        onToast={onToast}
+      />
+    );
+  }
+
   return (
     <div className="DocsDialog__list">
       <div className="DocsDialog__toolbar">
         <button
           className="DocsDialog__primary"
-          onClick={createDoc}
+          onClick={() => void createDoc()}
           disabled={busy}
         >
           {syncString(langCode, "newBoard")}
         </button>
+        {localScene && (
+          <button
+            type="button"
+            className="DocsDialog__secondary"
+            onClick={() => void migrateLocalBoard()}
+            disabled={busy}
+          >
+            {syncString(langCode, "saveLocalBoard")}
+          </button>
+        )}
+        {currentDocId !== null && onSyncNow && (
+          <button
+            type="button"
+            className="DocsDialog__secondary"
+            onClick={() => void triggerSyncNow()}
+            disabled={syncing || busy}
+          >
+            {syncString(langCode, "syncNow")}
+          </button>
+        )}
         <input
           className="DocsDialog__search"
           placeholder={syncString(langCode, "searchPlaceholder")}
@@ -328,38 +573,127 @@ const DocList: React.FC<{
       )}
 
       <div className="DocsDialog__grid">
-        {docs?.map((doc) => (
-          <div
-            key={doc.id}
-            className={
-              doc.id === currentDocId
-                ? "DocsDialog__card DocsDialog__card--active"
-                : "DocsDialog__card"
-            }
-          >
-            <button
-              className="DocsDialog__cardMain"
-              onClick={() => {
-                window.location.href = docUrl(doc.id);
-              }}
+        {docs?.map((doc) => {
+          const isCurrent = doc.id === currentDocId;
+          const isRenaming = renamingId === doc.id;
+          const isDeleting = deletingId === doc.id;
+
+          return (
+            <div
+              key={doc.id}
+              className={
+                isCurrent
+                  ? "DocsDialog__card DocsDialog__card--active"
+                  : "DocsDialog__card"
+              }
             >
-              <Thumb docId={doc.id} hasThumb={doc.hasThumb} />
-              <div className="DocsDialog__cardTitle">{doc.name}</div>
-              <div className="DocsDialog__cardMeta">
-                {syncString(langCode, "meta", doc.elementCount)} ·{" "}
-                {syncTimeAgo(langCode, doc.updatedAt)}
-              </div>
-            </button>
-            <div className="DocsDialog__cardActions">
-              <button onClick={() => void renameDoc(doc)}>
-                {syncString(langCode, "rename")}
+              <button
+                type="button"
+                className="DocsDialog__cardMain"
+                onClick={() => {
+                  if (isCurrent) {
+                    onClose();
+                    return;
+                  }
+                  window.location.href = docUrl(doc.id);
+                }}
+              >
+                <div className="DocsDialog__thumbWrap">
+                  <Thumb docId={doc.id} hasThumb={doc.hasThumb} />
+                  {isCurrent && (
+                    <span className="DocsDialog__activeTag">
+                      {syncString(langCode, "currentBoard")}
+                    </span>
+                  )}
+                </div>
+                {!isRenaming && (
+                  <div className="DocsDialog__cardTitle">{doc.name}</div>
+                )}
+                <div className="DocsDialog__cardMeta">
+                  {syncString(langCode, "meta", doc.elementCount)} ·{" "}
+                  {syncTimeAgo(langCode, doc.updatedAt)}
+                </div>
               </button>
-              <button onClick={() => void removeDoc(doc)}>
-                {syncString(langCode, "remove")}
-              </button>
+
+              {isRenaming ? (
+                <form
+                  className="DocsDialog__renameForm"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void submitRename(doc);
+                  }}
+                >
+                  <input
+                    type="text"
+                    autoFocus
+                    value={renameValue}
+                    onChange={(event) => setRenameValue(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape") {
+                        setRenamingId(null);
+                      }
+                    }}
+                  />
+                  <div className="DocsDialog__renameActions">
+                    <button type="submit" className="DocsDialog__link">
+                      {syncString(langCode, "save")}
+                    </button>
+                    <button
+                      type="button"
+                      className="DocsDialog__link"
+                      onClick={() => setRenamingId(null)}
+                    >
+                      {syncString(langCode, "cancel")}
+                    </button>
+                  </div>
+                </form>
+              ) : isDeleting ? (
+                <div className="DocsDialog__confirmRow">
+                  <span>{syncString(langCode, "confirmDelete")}</span>
+                  <button
+                    type="button"
+                    className="DocsDialog__dangerBtn"
+                    onClick={() => void confirmRemove(doc)}
+                  >
+                    {syncString(langCode, "confirm")}
+                  </button>
+                  <button
+                    type="button"
+                    className="DocsDialog__link"
+                    onClick={() => setDeletingId(null)}
+                  >
+                    {syncString(langCode, "cancel")}
+                  </button>
+                </div>
+              ) : (
+                <div className="DocsDialog__cardActions">
+                  <button type="button" onClick={() => startRename(doc)}>
+                    {syncString(langCode, "rename")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDeletingId(null);
+                      setRenamingId(null);
+                      setHistoryDoc(doc);
+                    }}
+                  >
+                    {syncString(langCode, "history")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRenamingId(null);
+                      setDeletingId(doc.id);
+                    }}
+                  >
+                    {syncString(langCode, "remove")}
+                  </button>
+                </div>
+              )}
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );
@@ -372,7 +706,17 @@ export const DocsDialog: React.FC<{
   currentDocId: string | null;
   onClose: () => void;
   onDocRenamed?: (docId: string, name: string) => void;
-}> = ({ currentDocId, onClose, onDocRenamed }) => {
+  getLocalScene?: () => LocalSceneSnapshot | null;
+  onSyncNow?: (options?: { full?: boolean; force?: boolean }) => Promise<void>;
+  onToast?: (message: string) => void;
+}> = ({
+  currentDocId,
+  onClose,
+  onDocRenamed,
+  getLocalScene,
+  onSyncNow,
+  onToast,
+}) => {
   const { langCode } = useI18n();
   const user = useAtomValue(syncUserAtom);
   const [checked, setChecked] = useState(false);
@@ -397,9 +741,22 @@ export const DocsDialog: React.FC<{
         onClose={onClose}
         currentDocId={currentDocId}
         onDocRenamed={onDocRenamed}
+        getLocalScene={getLocalScene}
+        onSyncNow={onSyncNow}
+        onToast={onToast}
       />
     );
-  }, [checked, user, currentDocId, onClose, onDocRenamed, langCode]);
+  }, [
+    checked,
+    user,
+    currentDocId,
+    onClose,
+    onDocRenamed,
+    getLocalScene,
+    onSyncNow,
+    onToast,
+    langCode,
+  ]);
 
   return (
     <Dialog
@@ -415,7 +772,10 @@ export const DocsDialog: React.FC<{
 export const DocsDialogHost: React.FC<{
   currentDocId: string | null;
   onDocRenamed?: (docId: string, name: string) => void;
-}> = ({ currentDocId, onDocRenamed }) => {
+  getLocalScene?: () => LocalSceneSnapshot | null;
+  onSyncNow?: (options?: { full?: boolean; force?: boolean }) => Promise<void>;
+  onToast?: (message: string) => void;
+}> = ({ currentDocId, onDocRenamed, getLocalScene, onSyncNow, onToast }) => {
   const [open, setOpen] = useAtom(docsDialogStateAtom);
   const authChecked = useAtomValue(syncAuthCheckedAtom);
   const user = useAtomValue(syncUserAtom);
@@ -441,6 +801,9 @@ export const DocsDialogHost: React.FC<{
       currentDocId={currentDocId}
       onClose={() => setOpen(false)}
       onDocRenamed={onDocRenamed}
+      getLocalScene={getLocalScene}
+      onSyncNow={onSyncNow}
+      onToast={onToast}
     />
   );
 };

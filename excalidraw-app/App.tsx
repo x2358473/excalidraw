@@ -1089,6 +1089,28 @@ const ExcalidrawWrapper = () => {
               docSync.setDocName(name);
             }
           }}
+          getLocalScene={() => {
+            if (!excalidrawAPI || docSync.docId) {
+              return null;
+            }
+            const elements = excalidrawAPI.getSceneElements();
+            if (!elements.length) {
+              return null;
+            }
+            return {
+              elements: elements as readonly OrderedExcalidrawElement[],
+              appState: excalidrawAPI.getAppState(),
+              files: excalidrawAPI.getFiles(),
+            };
+          }}
+          onSyncNow={docSync.syncEnabled ? docSync.syncNow : undefined}
+          onToast={(message) =>
+            excalidrawAPI?.setToast({
+              message,
+              closable: true,
+              duration: 4000,
+            })
+          }
         />
 
         {errorMessage && (

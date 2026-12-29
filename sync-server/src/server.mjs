@@ -740,26 +740,62 @@ const handleDocs = async (req, res, parts, url) => {
       const elements = JSON.parse(
         zlib.gunzipSync(Buffer.from(row.snapshot)).toString("utf8"),
       );
+      const existingRows = db
+        .prepare(
+          "SELECT element_id, version, version_nonce, is_deleted, payload FROM elements WHERE doc_id = ?",
+        )
+        .all(docId);
+      const existingById = new Map(
+        existingRows.map((existing) => [existing.element_id, existing]),
+      );
+      const seenIds = new Set();
       const nextRev = doc.rev + 1;
       for (const element of elements) {
         const record = toRecord(element);
         if (!record) {
           continue;
         }
+        const cur = existingById.get(record.id);
+        const nextVersion = Math.max(record.version, cur ? cur.version : 0) + 1;
+        seenIds.add(record.id);
         upsertStmt.run(
           docId,
           record.id,
-          // bump so the restore beats whatever the clients currently hold
-          record.version + 1,
+          // bump above both snapshot and current so the restore beats whatever clients hold
+          nextVersion,
           record.versionNonce,
           record.isDeleted,
           nextRev,
-          sealJSON({ ...record.element, version: record.version + 1 }),
+          sealJSON({ ...record.element, version: nextVersion }),
+        );
+      }
+      // tombstone elements created after the snapshot so synced clients remove them too
+      const timestamp = now();
+      for (const existing of existingRows) {
+        if (seenIds.has(existing.element_id) || existing.is_deleted) {
+          continue;
+        }
+        const currentEl = openJSON(existing.payload);
+        const nextVersion = existing.version + 1;
+        upsertStmt.run(
+          docId,
+          existing.element_id,
+          nextVersion,
+          existing.version_nonce,
+          1,
+          nextRev,
+          sealJSON({
+            ...currentEl,
+            id: existing.element_id,
+            isDeleted: true,
+            version: nextVersion,
+            updated: timestamp,
+          }),
         );
       }
       db.prepare("UPDATE docs SET rev = ?, updated_at = ? WHERE id = ?").run(
         nextRev,
-        now(),
+        timestamp,
         docId,
       );
       return { rev: nextRev, elements: loadElements(docId, 0) };

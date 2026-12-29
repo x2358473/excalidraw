@@ -236,12 +236,31 @@ const run = async () => {
 
   if (revs.length) {
     const oldest = revs[revs.length - 1].rev;
+    // mutate el1 to a higher version and add a post-snapshot element before restoring
+    res = await request("POST", `/docs/${docId}/sync`, {
+      baseRev: 0,
+      elements: [
+        element("el1", 5, 10, { x: 555 }),
+        element("el-after-snapshot", 1, 10, { x: 777 }),
+      ],
+    });
+    check("post-snapshot edit accepted", res.status === 200, res.body);
+
     res = await request("POST", `/docs/${docId}/restore/${oldest}`);
     check("restore -> 200", res.status === 200 && res.body.rev > 0, res.body?.rev);
+    const restoredEl1 = (res.body.elements || []).find((el) => el.id === "el1");
+    const tombstonedAfter = (res.body.elements || []).find(
+      (el) => el.id === "el-after-snapshot",
+    );
     check(
-      "restored element carries bumped version",
-      (res.body.elements || []).every((el) => el.version >= 1),
-      res.body.elements,
+      "restored element beats edited version",
+      restoredEl1 && restoredEl1.version > 5,
+      restoredEl1,
+    );
+    check(
+      "post-snapshot element is tombstoned on restore",
+      tombstonedAfter && tombstonedAfter.isDeleted === true,
+      tombstonedAfter,
     );
   }
 

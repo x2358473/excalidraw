@@ -17,7 +17,11 @@ import type {
 
 import { appJotaiStore, atom, useAtomValue } from "../../app-jotai";
 import { appLangCodeAtom } from "../../app-language/language-state";
-import { getActiveDocId, SYNC_PUSH_TIMEOUT } from "../../app_constants";
+import {
+  getActiveDocId,
+  SYNC_PULL_MIN_INTERVAL,
+  SYNC_PUSH_TIMEOUT,
+} from "../../app_constants";
 import { updateStaleImageStatuses } from "../FileManager";
 
 import { SyncError } from "./api";
@@ -25,6 +29,8 @@ import { refreshSession, syncUserAtom } from "./auth";
 import { syncString } from "./strings";
 import { SyncClient } from "./SyncClient";
 import { SyncFileManager } from "./SyncFileManager";
+
+import type { RemoteDoc } from "./SyncClient";
 
 export type SyncStatus = "idle" | "pulling" | "pushing" | "offline" | "error";
 
@@ -86,6 +92,8 @@ export const useDocSync = (excalidrawAPI: ExcalidrawImperativeAPI | null) => {
     appState: AppState;
   } | null>(null);
   const timerRef = useRef(0);
+  const pullingRef = useRef(false);
+  const lastPullAtRef = useRef(0);
   /** assigned once `flush` exists; lets the pull effect kick a pending push */
   const flushRef = useRef<() => void>(() => {});
   const [docName, setDocName] = useState("");
@@ -94,6 +102,71 @@ export const useDocSync = (excalidrawAPI: ExcalidrawImperativeAPI | null) => {
   const publish = useCallback((next: Partial<SyncStateInfo>) => {
     setState((previous) => ({ ...previous, ...next }));
   }, []);
+
+  const applyRemote = useCallback(
+    async (
+      remote: RemoteDoc,
+      fileManager: SyncFileManager,
+      api: ExcalidrawImperativeAPI,
+      full: boolean,
+      isCancelled: () => boolean,
+    ) => {
+      setDocName(remote.doc.name);
+
+      if (!full && !remote.elements.length && !remote.appState) {
+        return;
+      }
+
+      const localElements =
+        api.getSceneElementsIncludingDeleted() as readonly OrderedExcalidrawElement[];
+      const localAppState = api.getAppState();
+
+      const merged = reconcileElements(
+        localElements,
+        remote.elements as unknown as RemoteExcalidrawElement[],
+        localAppState,
+      );
+
+      api.updateScene({
+        elements: merged,
+        // Only the two document-scoped keys can change remotely; falling back
+        // to the local value keeps `updateScene`'s `Pick<AppState, K>` happy.
+        appState: {
+          viewBackgroundColor:
+            remote.appState.viewBackgroundColor ??
+            localAppState.viewBackgroundColor,
+          gridSize: remote.appState.gridSize ?? localAppState.gridSize,
+          editingTextElement: localAppState.editingTextElement,
+          isLoading: full ? false : localAppState.isLoading,
+        },
+        captureUpdate: CaptureUpdateAction.NEVER,
+      });
+
+      const missing = fileIdsToLoad(
+        merged as readonly OrderedExcalidrawElement[],
+        api.getFiles(),
+      );
+      if (missing.length) {
+        const { loadedFiles, erroredFiles } = await fileManager.getFiles(
+          missing,
+        );
+        if (isCancelled()) {
+          return;
+        }
+        if (loadedFiles.length) {
+          api.addFiles(loadedFiles);
+        }
+        if (erroredFiles.size) {
+          updateStaleImageStatuses({
+            excalidrawAPI: api,
+            erroredFiles,
+            elements: api.getSceneElementsIncludingDeleted(),
+          });
+        }
+      }
+    },
+    [],
+  );
 
   // ---------------------------------------------------------------------------
   // session
@@ -129,56 +202,19 @@ export const useDocSync = (excalidrawAPI: ExcalidrawImperativeAPI | null) => {
 
         clientRef.current = client;
         filesRef.current = fileManager;
-        setDocName(remote.doc.name);
 
-        const localElements =
-          excalidrawAPI.getSceneElementsIncludingDeleted() as readonly OrderedExcalidrawElement[];
-
-        const localAppState = excalidrawAPI.getAppState();
-
-        const merged = reconcileElements(
-          localElements,
-          remote.elements as unknown as RemoteExcalidrawElement[],
-          localAppState,
+        await applyRemote(
+          remote,
+          fileManager,
+          excalidrawAPI,
+          true,
+          () => cancelled,
         );
-
-        excalidrawAPI.updateScene({
-          elements: merged,
-          // Only the two document-scoped keys can change remotely; falling back
-          // to the local value keeps `updateScene`'s `Pick<AppState, K>` happy.
-          appState: {
-            viewBackgroundColor:
-              remote.appState.viewBackgroundColor ??
-              localAppState.viewBackgroundColor,
-            gridSize: remote.appState.gridSize ?? localAppState.gridSize,
-            isLoading: false,
-          },
-          captureUpdate: CaptureUpdateAction.NEVER,
-        });
-
-        const missing = fileIdsToLoad(
-          merged as readonly OrderedExcalidrawElement[],
-          excalidrawAPI.getFiles(),
-        );
-        if (missing.length) {
-          const { loadedFiles, erroredFiles } = await fileManager.getFiles(
-            missing,
-          );
-          if (cancelled) {
-            return;
-          }
-          if (loadedFiles.length) {
-            excalidrawAPI.addFiles(loadedFiles);
-          }
-          if (erroredFiles.size) {
-            updateStaleImageStatuses({
-              excalidrawAPI,
-              erroredFiles,
-              elements: excalidrawAPI.getSceneElementsIncludingDeleted(),
-            });
-          }
+        if (cancelled) {
+          return;
         }
 
+        lastPullAtRef.current = Date.now();
         publish({
           status: "idle",
           lastSyncedAt: Date.now(),
@@ -195,12 +231,18 @@ export const useDocSync = (excalidrawAPI: ExcalidrawImperativeAPI | null) => {
           return;
         }
         if (error instanceof SyncError && error.status === 404) {
+          const message = syncString(
+            appJotaiStore.get(appLangCodeAtom),
+            "errDocNotFound",
+          );
           publish({
             status: "error",
-            error: syncString(
-              appJotaiStore.get(appLangCodeAtom),
-              "errDocNotFound",
-            ),
+            error: message,
+          });
+          excalidrawAPI.setToast({
+            message,
+            closable: true,
+            duration: 8000,
           });
           return;
         }
@@ -217,7 +259,7 @@ export const useDocSync = (excalidrawAPI: ExcalidrawImperativeAPI | null) => {
     return () => {
       cancelled = true;
     };
-  }, [docId, excalidrawAPI, userId, publish]);
+  }, [docId, excalidrawAPI, userId, publish, applyRemote]);
 
   // ---------------------------------------------------------------------------
   // push (debounced)
@@ -273,6 +315,18 @@ export const useDocSync = (excalidrawAPI: ExcalidrawImperativeAPI | null) => {
             excalidrawAPI.getFiles(),
           )
           .catch(() => undefined);
+      }
+
+      if (result.overwritten > 0 && excalidrawAPI) {
+        excalidrawAPI.setToast({
+          message: syncString(
+            appJotaiStore.get(appLangCodeAtom),
+            "conflicts",
+            result.overwritten,
+          ),
+          closable: true,
+          duration: 5000,
+        });
       }
 
       publish({
@@ -332,6 +386,76 @@ export const useDocSync = (excalidrawAPI: ExcalidrawImperativeAPI | null) => {
     };
   }, [flush]);
 
+  const syncNow = useCallback(
+    async (options?: { full?: boolean; force?: boolean }) => {
+      const client = clientRef.current;
+      const fileManager = filesRef.current;
+      if (!client || !fileManager || !excalidrawAPI || pullingRef.current) {
+        return;
+      }
+      if (
+        !options?.force &&
+        Date.now() - lastPullAtRef.current < SYNC_PULL_MIN_INTERVAL
+      ) {
+        return;
+      }
+      if (pendingRef.current) {
+        await flush();
+      }
+      pullingRef.current = true;
+      publish({ status: "pulling", error: null });
+      try {
+        const full = !!options?.full;
+        const remote = await client.pull(full ? 0 : client.rev);
+        await applyRemote(
+          remote,
+          fileManager,
+          excalidrawAPI,
+          full,
+          () => false,
+        );
+        lastPullAtRef.current = Date.now();
+        publish({
+          status: "idle",
+          lastSyncedAt: Date.now(),
+          error: null,
+        });
+      } catch (error: any) {
+        console.warn("[sync] manual/focus pull failed", error);
+        publish({
+          status: error instanceof SyncError ? "error" : "offline",
+          error:
+            error?.message ||
+            syncString(appJotaiStore.get(appLangCodeAtom), "error"),
+        });
+      } finally {
+        pullingRef.current = false;
+      }
+    },
+    [excalidrawAPI, flush, publish, applyRemote],
+  );
+
+  // pull incremental updates when the user returns to this tab/window
+  useEffect(() => {
+    if (!docId || !userId || !excalidrawAPI) {
+      return;
+    }
+    const onFocus = () => {
+      void syncNow();
+    };
+    const onVisible = () => {
+      if (!document.hidden) {
+        void syncNow();
+      }
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [docId, userId, excalidrawAPI, syncNow]);
+
   return {
     docId,
     docName,
@@ -339,6 +463,7 @@ export const useDocSync = (excalidrawAPI: ExcalidrawImperativeAPI | null) => {
     /** true when a document is open and the user is authenticated */
     syncEnabled: !!docId && !!userId,
     push,
+    syncNow,
     /** used by the dialog right after a rename */
     setDocName,
   };

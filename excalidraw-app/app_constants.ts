@@ -77,6 +77,8 @@ export const SYNC_BASE_URL = import.meta.env.VITE_APP_SYNC_URL || "";
 
 /** push debounce for cloud sync (independent from the local 300ms save) */
 export const SYNC_PUSH_TIMEOUT = 1200;
+/** minimum interval between automatic focus/visibility delta pulls */
+export const SYNC_PULL_MIN_INTERVAL = 5_000;
 /** how often we re-render + upload a thumbnail at most */
 export const SYNC_THUMB_TIMEOUT = 30_000;
 export const SYNC_THUMB_WIDTH = 480;

@@ -136,10 +136,13 @@ export class SyncClient {
   // -------------------------------------------------------------------------
   // sync
   // -------------------------------------------------------------------------
-  async pull() {
-    const remote = await apiFetch<RemoteDoc>(`/docs/${this.docId}`);
+  async pull(since = 0) {
+    const query = since > 0 ? `?since=${since}` : "";
+    const remote = await apiFetch<RemoteDoc>(`/docs/${this.docId}${query}`);
     this.rev = remote.doc.rev;
-    this.synced.clear();
+    if (since === 0) {
+      this.synced.clear();
+    }
     for (const element of remote.elements) {
       this.synced.set(element.id, versionKey(element));
     }
